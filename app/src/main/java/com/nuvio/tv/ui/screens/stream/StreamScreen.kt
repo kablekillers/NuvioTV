@@ -6,7 +6,7 @@ import com.nuvio.tv.ui.screens.sports.SportsAddonPriority
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState

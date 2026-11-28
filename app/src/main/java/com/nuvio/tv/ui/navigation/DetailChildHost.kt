@@ -1,6 +1,6 @@
 package com.nuvio.tv.ui.navigation
 
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.background

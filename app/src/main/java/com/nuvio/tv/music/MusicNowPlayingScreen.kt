@@ -1,6 +1,6 @@
 package com.nuvio.tv.music
 
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween

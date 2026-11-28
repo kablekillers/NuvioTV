@@ -1,7 +1,7 @@
 package com.nuvio.tv.music
 
 import android.graphics.Color as AndroidColor
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut

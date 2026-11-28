@@ -5,7 +5,7 @@ package com.nuvio.tv.ui.screens.plugin
 import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.graphics.Bitmap
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn

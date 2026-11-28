@@ -206,7 +206,7 @@ internal fun RecordedShowPage(
     onClose: () -> Unit,
     backdrop: String
 ) {
-    androidx.activity.compose.BackHandler(onBack = onClose)
+    com.nuvio.tv.ui.util.BackHandler(onBack = onClose)
     val colors = NuvioTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
     val states = remember(show, resumeTick) {
