@@ -104,6 +104,17 @@ object MusicStreamResolver {
         return resolveWith(videoId, AccountScope.ONETUBE)
     }
 
+    private val headersByUrl = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+
+    /** Headers a resolved address must be fetched with (the trailer player looks them up). */
+    fun rememberHeaders(url: String, headers: Map<String, String>) {
+        if (headers.isEmpty()) return
+        if (headersByUrl.size > 64) headersByUrl.clear()
+        headersByUrl[url] = headers
+    }
+
+    fun headersFor(url: String?): Map<String, String>? = url?.let { headersByUrl[it] }
+
     private fun resolveWith(videoId: String, scope: AccountScope): ResolvedMusicStream {
         val context = appContext ?: error("MusicStreamResolver.init() has not been called")
         // Music and the YouTube tab each have their own YouTube sign-in. Make the engine hold the

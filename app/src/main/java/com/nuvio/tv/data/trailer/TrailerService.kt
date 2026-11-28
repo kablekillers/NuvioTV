@@ -29,7 +29,8 @@ class TrailerService(
     private val inAppYouTubeExtractor: InAppYouTubeExtractor,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
-    private val clock: Clock
+    private val clock: Clock = Clock.systemUTC(),
+    private val appContext: android.content.Context? = null
 ) {
     @Inject
     constructor(
@@ -37,15 +38,32 @@ class TrailerService(
         tmdbApi: TmdbApi,
         inAppYouTubeExtractor: InAppYouTubeExtractor,
         tmdbSettingsDataStore: TmdbSettingsDataStore,
-        tmdbService: TmdbService
+        tmdbService: TmdbService,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
     ) : this(
         trailerApi = trailerApi,
         tmdbApi = tmdbApi,
         inAppYouTubeExtractor = inAppYouTubeExtractor,
         tmdbSettingsDataStore = tmdbSettingsDataStore,
         tmdbService = tmdbService,
-        clock = Clock.systemUTC()
+        clock = Clock.systemUTC(),
+        appContext = context.applicationContext
     )
+
+    /**
+     * Trailers through the app's YouTube engine (the one Music and the YouTube tab use). YouTube
+     * now blocks the plain web extraction on many TVs ("Trailer couldn't load"), so this is tried
+     * before the old backend resolver. Returns a local DASH address the trailer player can play.
+     */
+    private fun engineSource(youtubeKey: String?): TrailerPlaybackSource? {
+        val context = appContext ?: return null
+        if (youtubeKey.isNullOrBlank()) return null
+        return runCatching {
+            val stream = com.nuvio.tv.music.MusicStreamResolver.resolveVideo(context, youtubeKey)
+            com.nuvio.tv.music.MusicStreamResolver.rememberHeaders(stream.url, stream.headers)
+            TrailerPlaybackSource(videoUrl = stream.url)
+        }.onFailure { Log.w(TAG, "Engine trailer failed: ${it.message}") }.getOrNull()
+    }
 
     // Cache: "title|year|tmdbId|type" -> trailer playback source (NEGATIVE_CACHE sentinel for misses)
     private val cache = ConcurrentHashMap<String, TrailerPlaybackSource>()
@@ -256,6 +274,11 @@ class TrailerService(
                         "(audioPresent=${!localSource.audioUrl.isNullOrBlank()})"
                 )
                 return@withContext localSource
+            }
+
+            engineSource(youtubeKey)?.let { engine ->
+                Log.d(TAG, "Using YouTube engine source for ${summarizeUrl(youtubeUrl)}")
+                return@withContext engine
             }
 
             // Fallback to remote trailer resolver if in-app extraction fails.
