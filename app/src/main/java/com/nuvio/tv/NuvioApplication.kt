@@ -85,6 +85,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onCreate() {
+        // Phone backup (Nuvio KE idea): a restore sent from a phone is put in place before
+        // anything opens the settings files.
+        com.nuvio.tv.core.backup.KkPhoneBackup.applyPendingRestore(this)
         super.onCreate()
         // Private DNS (Nuvio KE idea): the DNS choice now covers the whole app, not just Live TV.
         runCatching { com.nuvio.tv.livetv.data.ForkDns.init(this) }

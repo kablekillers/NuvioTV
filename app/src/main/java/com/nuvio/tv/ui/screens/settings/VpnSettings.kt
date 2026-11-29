@@ -150,7 +150,7 @@ private fun VpnFromPhoneDialog(onDismiss: () -> Unit) {
     }
 }
 
-private fun qrBitmap(value: String): Bitmap? = runCatching {
+internal fun qrBitmap(value: String): Bitmap? = runCatching {
     val matrix = MultiFormatWriter().encode(value, BarcodeFormat.QR_CODE, 512, 512)
     val pixels = IntArray(matrix.width * matrix.height) { i ->
         if (matrix.get(i % matrix.width, i / matrix.width)) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
