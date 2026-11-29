@@ -49,6 +49,7 @@ class KkLiveServer @Inject constructor(
         channels.save = { text -> file.parentFile?.mkdirs(); file.writeText(text) }
         channels.load = { file.takeIf { it.exists() }?.readText() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch { channels.warmUp() }
         // When the links are found (first scan, or a refresh), Live TV re-reads the playlist.
         channels.onScanned = {
             scope.launch {

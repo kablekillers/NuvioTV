@@ -61,6 +61,7 @@ class KkLiveChannels @Inject constructor(
     private val catalogRepository: CatalogRepository,
     private val streamRepository: StreamRepository,
     private val iptvOrg: KkIptvOrg,
+    private val guideIds: KkGuideIds,
 ) {
     /** Set by [KkLiveServer]: where the last channel list is kept, so channels play straight after a restart. */
     var save: ((String) -> Unit)? = null
@@ -281,6 +282,12 @@ class KkLiveChannels @Inject constructor(
         return saved
     }
 
+    /** Reads the free link list and the guide ids early (from disk when fresh), so the first channel and guide don't wait. */
+    suspend fun warmUp() {
+        runCatching { guideIds.ids() }
+        runCatching { iptvOrg.links() }
+    }
+
     /** The playlist Live TV reads. Fails when nothing was found, so Live TV tries again later. */
     suspend fun playlist(force: Boolean = false): String {
         val addons = activeAddons()
@@ -294,6 +301,8 @@ class KkLiveChannels @Inject constructor(
         }
         val withFree = withFreeChannels(list)
         if (withFree.isEmpty()) error("No US channels found in your add-ons yet")
+        // The exact guide channel for each (read by the guide matching), so it doesn't guess by name.
+        runCatching { guideIds.ids() }
         return buildString {
             // Free daily US TV guide (XMLTV); Live TV matches it to channels by name.
             append("#EXTM3U x-tvg-url=\"").append(GUIDE_URL).append("\"\n")
@@ -397,7 +406,7 @@ class KkLiveChannels @Inject constructor(
         /** How old the channel list can get before it's scanned again in the background. */
         private const val TTL_MILLIS = 6 * 60 * 60_000L
         /** Bumped when the lineup rules change, so lists saved under the old rules are rebuilt. */
-        private const val LINEUP_VERSION = "core2|"
+        private const val LINEUP_VERSION = "core3|"
         /** epgshare01's US guide: rebuilt daily, about four days ahead. */
         const val GUIDE_URL = "https://epgshare01.online/epgshare01/epg_ripper_US2.xml.gz"
 
@@ -498,6 +507,9 @@ internal object KkCoreLineup {
         KkCoreChannel("FOX", "Local", "FOX East", "FOX West", "FOX Network"),
         KkCoreChannel("PBS", "Local"),
         KkCoreChannel("The CW", "Local", "CW"),
+        KkCoreChannel("MyNetworkTV", "Local", "MyNetwork TV", "My Network TV", "MNTV"),
+        KkCoreChannel("ION Television", "Local", "ION", "ION TV"),
+        KkCoreChannel("MeTV", "Local", "Me TV"),
         // Sports
         KkCoreChannel("ESPN", "Sports"),
         KkCoreChannel("ESPN2", "Sports", "ESPN 2"),
@@ -516,6 +528,12 @@ internal object KkCoreLineup {
         KkCoreChannel("SEC Network", "Sports", "SECN"),
         KkCoreChannel("Big Ten Network", "Sports", "BTN", "Big Ten"),
         KkCoreChannel("ACC Network", "Sports", "ACCN"),
+        KkCoreChannel("Pac-12 Network", "Sports", "Pac 12 Network", "Pac-12", "Pac12"),
+        KkCoreChannel("Longhorn Network", "Sports", "LHN"),
+        KkCoreChannel("beIN Sports", "Sports", "beIN Sports USA", "beIN"),
+        KkCoreChannel("Outdoor Channel", "Sports", "The Outdoor Channel"),
+        KkCoreChannel("Sportsman Channel", "Sports", "The Sportsman Channel"),
+        KkCoreChannel("ESPN Classic", "Sports"),
         // News
         KkCoreChannel("CNN", "News", "CNN USA"),
         KkCoreChannel("HLN", "News", "Headline News"),
@@ -526,6 +544,10 @@ internal object KkCoreLineup {
         KkCoreChannel("Bloomberg", "News", "Bloomberg TV", "Bloomberg Television"),
         KkCoreChannel("The Weather Channel", "News", "Weather Channel", "TWC"),
         KkCoreChannel("C-SPAN", "News", "CSPAN", "C-SPAN 1"),
+        KkCoreChannel("C-SPAN2", "News", "CSPAN2", "C-SPAN 2"),
+        KkCoreChannel("NewsNation", "News", "WGN America", "WGN"),
+        KkCoreChannel("Newsmax", "News", "Newsmax TV"),
+        KkCoreChannel("BBC World News", "News", "BBC News"),
         // Entertainment
         KkCoreChannel("TBS", "Entertainment"),
         KkCoreChannel("TNT", "Entertainment"),
@@ -560,6 +582,32 @@ internal object KkCoreLineup {
         KkCoreChannel("Science Channel", "Entertainment", "Science"),
         KkCoreChannel("Sundance TV", "Entertainment", "SundanceTV", "Sundance"),
         KkCoreChannel("IFC", "Entertainment"),
+        KkCoreChannel("BBC America", "Entertainment", "BBCA"),
+        KkCoreChannel("Nat Geo Wild", "Entertainment", "National Geographic Wild"),
+        KkCoreChannel("Destination America", "Entertainment"),
+        KkCoreChannel("Discovery Life", "Entertainment", "Discovery Life Channel"),
+        KkCoreChannel("American Heroes Channel", "Entertainment", "AHC"),
+        KkCoreChannel("Military History Channel", "Entertainment", "Military History"),
+        KkCoreChannel("Crime & Investigation", "Entertainment", "Crime and Investigation", "Crime + Investigation"),
+        KkCoreChannel("Smithsonian Channel", "Entertainment", "Smithsonian"),
+        KkCoreChannel("Motor Trend", "Entertainment", "MotorTrend", "Velocity"),
+        KkCoreChannel("Cooking Channel", "Entertainment", "Cooking"),
+        KkCoreChannel("DIY Network", "Entertainment", "DIY", "Magnolia Network"),
+        KkCoreChannel("FYI", "Entertainment", "FYI Channel"),
+        KkCoreChannel("Viceland", "Entertainment", "Vice", "VICE TV", "H2"),
+        KkCoreChannel("Reelz", "Entertainment", "ReelzChannel"),
+        KkCoreChannel("Pop TV", "Entertainment", "POP"),
+        KkCoreChannel("Logo", "Entertainment", "Logo TV"),
+        KkCoreChannel("Ovation", "Entertainment", "Ovation TV"),
+        KkCoreChannel("UP TV", "Entertainment", "UPtv"),
+        KkCoreChannel("INSP", "Entertainment"),
+        KkCoreChannel("Great American Country", "Entertainment", "GAC", "GAC Family"),
+        KkCoreChannel("Hallmark Drama", "Entertainment", "Hallmark Family"),
+        KkCoreChannel("Esquire Network", "Entertainment", "Esquire"),
+        KkCoreChannel("QVC", "Entertainment"),
+        KkCoreChannel("HSN", "Entertainment", "Home Shopping Network"),
+        KkCoreChannel("TBN", "Entertainment", "Trinity Broadcasting Network"),
+        KkCoreChannel("EWTN", "Entertainment"),
         // Movies
         KkCoreChannel("HBO", "Movies", "HBO East"),
         KkCoreChannel("Cinemax", "Movies", "Cinemax East"),
@@ -569,6 +617,23 @@ internal object KkCoreLineup {
         KkCoreChannel("FXM", "Movies", "FX Movie Channel"),
         KkCoreChannel("Hallmark Movies & Mysteries", "Movies", "Hallmark Movies and Mysteries", "HMM", "Hallmark Mystery"),
         KkCoreChannel("Lifetime Movies", "Movies", "LMN", "Lifetime Movie Network"),
+        KkCoreChannel("HBO 2", "Movies", "HBO2", "HBO2 East"),
+        KkCoreChannel("HBO Family", "Movies", "HBO Family East"),
+        KkCoreChannel("HBO Signature", "Movies"),
+        KkCoreChannel("HBO Comedy", "Movies"),
+        KkCoreChannel("HBO Zone", "Movies"),
+        KkCoreChannel("MoreMax", "Movies", "Cinemax MoreMax", "More Max"),
+        KkCoreChannel("ActionMax", "Movies", "Cinemax ActionMax", "Action Max"),
+        KkCoreChannel("Showtime 2", "Movies", "SHO2", "Showtime2"),
+        KkCoreChannel("Showtime Showcase", "Movies", "SHO Showcase"),
+        KkCoreChannel("Showtime Extreme", "Movies", "SHO Extreme"),
+        KkCoreChannel("The Movie Channel", "Movies", "TMC", "Movie Channel"),
+        KkCoreChannel("Flix", "Movies"),
+        KkCoreChannel("Starz Encore", "Movies", "Encore"),
+        KkCoreChannel("Starz Edge", "Movies"),
+        KkCoreChannel("Starz Cinema", "Movies"),
+        KkCoreChannel("Epix", "Movies", "MGM+", "MGM Plus", "EPIX HD"),
+        KkCoreChannel("Sony Movie Channel", "Movies", "Sony Movies"),
         // Kids
         KkCoreChannel("Disney Channel", "Kids", "Disney", "Disney East"),
         KkCoreChannel("Disney Junior", "Kids", "Disney Jr"),
@@ -579,12 +644,22 @@ internal object KkCoreLineup {
         KkCoreChannel("Cartoon Network", "Kids", "Cartoon Network East"),
         KkCoreChannel("Boomerang", "Kids"),
         KkCoreChannel("Discovery Family", "Kids"),
+        KkCoreChannel("TeenNick", "Kids", "Teen Nick"),
+        KkCoreChannel("Universal Kids", "Kids", "Sprout"),
+        KkCoreChannel("Nick at Nite", "Kids", "Nick at Nite East"),
         // Music
-        KkCoreChannel("MTV", "Music", "MTV East"),
-        KkCoreChannel("MTV2", "Music", "MTV 2"),
+        KkCoreChannel("MTV", "Music", "MTV East", "MTV Music Television"),
+        KkCoreChannel("MTV2", "Music", "MTV 2", "MTV2 Music Television"),
         KkCoreChannel("VH1", "Music"),
         KkCoreChannel("CMT", "Music", "Country Music Television"),
         KkCoreChannel("BET", "Music", "Black Entertainment Television"),
+        KkCoreChannel("MTV Classic", "Music", "VH1 Classic"),
+        KkCoreChannel("MTV Live", "Music", "Palladia", "MTVLIVE"),
+        KkCoreChannel("CMT Music", "Music"),
+        KkCoreChannel("BET Her", "Music", "Centric"),
+        KkCoreChannel("Fuse", "Music"),
+        KkCoreChannel("Revolt", "Music", "Revolt TV"),
+        KkCoreChannel("AXS TV", "Music", "AXS"),
     )
 
     private val byKey: Map<String, KkCoreChannel> = buildMap { channels.forEach { c -> c.keys.forEach { putIfAbsent(it, c) } } }

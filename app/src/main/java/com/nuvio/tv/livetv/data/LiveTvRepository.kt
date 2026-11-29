@@ -2463,6 +2463,11 @@ class LiveTvRepository @Inject constructor(
         channels.forEach { c ->
             if (c.key in overrides) return@forEach
             c.tvgId?.lowercase()?.let { byTvgId.getOrPut(it) { ArrayList() }.add(c) }
+            // Kable Killers channels: the exact guide channel picked for them, never a name guess.
+            com.nuvio.tv.livetv.KkGuideIds.guideIdFor(c.tvgId, c.name)?.let { gid ->
+                byTvgId.getOrPut(gid.lowercase()) { ArrayList() }.add(c)
+                return@forEach
+            }
             normalize(c.tvgName ?: "").takeIf { it.isNotEmpty() }?.let { byName.getOrPut(it) { ArrayList() }.add(c) }
             normalize(c.name).takeIf { it.isNotEmpty() }?.let { byName.getOrPut(it) { ArrayList() }.add(c) }
             // The tvg-id read as a name ("GloboSP.br" ~ a guide channel called "Globo SP").
