@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -182,6 +183,8 @@ fun AboutSettingsContent(
                                 onClick = { com.nuvio.tv.livetv.crash.CrashCatcher.openLastReport(context) }
                             )
 
+                            KkSendReportRow()
+
                             SettingsActionRow(
                                 title = stringResource(R.string.about_licenses_attributions),
                                 subtitle = stringResource(R.string.about_licenses_attributions_subtitle),
@@ -192,6 +195,54 @@ fun AboutSettingsContent(
                     }
                 }
                 SettingsVerticalScrollIndicators(state = aboutScrollState)
+            }
+        }
+    }
+}
+
+/** Nuvio KE port (report codes): send a report to Kable Killers and show the code to read out. */
+@Composable
+private fun KkSendReportRow(viewModel: com.nuvio.tv.core.report.KkReportViewModel = androidx.hilt.navigation.compose.hiltViewModel()) {
+    val state by viewModel.state.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    SettingsActionRow(
+        title = "Send a report to Kable Killers",
+        subtitle = "Sends what support needs (device, app, last crash, recent log, with passwords and links' keys removed) and gives you a code to read out.",
+        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        onClick = {
+            open = true
+            viewModel.send()
+        }
+    )
+    if (open) {
+        com.nuvio.tv.ui.components.NuvioDialog(
+            onDismiss = {
+                open = false
+                viewModel.reset()
+            },
+            title = "Report",
+            subtitle = null
+        ) {
+            when (val current = state) {
+                com.nuvio.tv.core.report.KkReportViewModel.State.Idle,
+                com.nuvio.tv.core.report.KkReportViewModel.State.Sending ->
+                    androidx.tv.material3.Text("Sending…", color = androidx.compose.ui.graphics.Color.White)
+                is com.nuvio.tv.core.report.KkReportViewModel.State.Sent -> {
+                    androidx.tv.material3.Text(
+                        "Sent. Give Kable Killers this code:",
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+                    )
+                    androidx.tv.material3.Text(
+                        current.code,
+                        color = androidx.compose.ui.graphics.Color(0xFFD4AF37),
+                        fontSize = androidx.compose.ui.unit.TextUnit(44f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    )
+                }
+                is com.nuvio.tv.core.report.KkReportViewModel.State.Failed -> {
+                    androidx.tv.material3.Text(current.message, color = androidx.compose.ui.graphics.Color.White)
+                    SettingsActionRow(title = "Try again", subtitle = null, onClick = { viewModel.send() })
+                }
             }
         }
     }
