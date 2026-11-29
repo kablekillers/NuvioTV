@@ -5,4 +5,9 @@
     <string name="playback_resume_rewind_title">Rewind on resume</string>
     <string name="playback_resume_rewind_sub">Go back a few seconds when you continue watching, or press Play after pausing 30 seconds or more.</string>
     <string name="playback_resume_rewind_off">Off</string>
+
+    <!-- Private DNS -->
+    <string name="kk_private_dns_section">Private DNS</string>
+    <string name="kk_private_dns_title">DNS lookups</string>
+    <string name="kk_private_dns_sub">Look up add-on, stream and app servers with Cloudflare or Google over HTTPS, so an internet provider\'s DNS can\'t block them. Falls back to the normal lookup if the service can\'t be reached, and is skipped while the VPN is on. Press to change.</string>
 </resources>

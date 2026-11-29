@@ -84,6 +84,8 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        // Private DNS (Nuvio KE idea): the DNS choice now covers the whole app, not just Live TV.
+        runCatching { com.nuvio.tv.livetv.data.ForkDns.init(this) }
         com.nuvio.tv.core.links.LinkMemory.init(this)
         com.nuvio.tv.core.vpn.KkVpn.init(this)
         // Kable Killers Music: the chosen YouTube content region, ready before the first feed request.
