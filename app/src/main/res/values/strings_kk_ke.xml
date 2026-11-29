@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Strings for features ported from Nuvio KE (github.com/Arshad-Kamal/Nuvio-KE, GPL-3.0). -->
+<resources>
+    <!-- Rewind on resume -->
+    <string name="playback_resume_rewind_title">Rewind on resume</string>
+    <string name="playback_resume_rewind_sub">Go back a few seconds when you continue watching, or press Play after pausing 30 seconds or more.</string>
+    <string name="playback_resume_rewind_off">Off</string>
+</resources>

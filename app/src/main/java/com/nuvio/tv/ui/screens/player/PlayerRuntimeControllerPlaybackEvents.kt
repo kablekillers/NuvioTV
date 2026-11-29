@@ -1190,6 +1190,7 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 val playing = isPlaybackCurrentlyPlaying()
                 if (playing) {
                     userPausedManually = true
+                    stampUserPause()
                     setPlaybackPaused(true)
                     stopProgressUpdates()
                     stopWatchProgressSaving()
@@ -1198,6 +1199,7 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 } else {
                     userPausedManually = false
                     cancelPauseOverlay()
+                    rewindAfterLongPause()
                     setPlaybackPaused(false)
                     startProgressUpdates()
                     startWatchProgressSaving()
@@ -1209,11 +1211,13 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 _exoPlayer?.let { player ->
                     if (player.isPlaying) {
                         userPausedManually = true
+                        stampUserPause()
                         player.pause()
                         schedulePauseOverlay()
                     } else {
                         userPausedManually = false
                         cancelPauseOverlay()
+                        rewindAfterLongPause()
                         player.play()
                     }
                     publishPartyPlayback(paused = !player.playWhenReady)
@@ -1943,4 +1947,27 @@ private fun formatTorrentSpeed(context: android.content.Context, bytesPerSec: Lo
         bytesPerSec >= 1_024 -> context.getString(R.string.unit_speed_kb_s, String.format("%.0f", bytesPerSec / 1_024.0))
         else -> context.getString(R.string.unit_speed_b_s, bytesPerSec)
     }
+}
+
+/** Nuvio KE port (Rewind on resume): remembers when and where Play/Pause paused. */
+internal fun PlayerRuntimeController.stampUserPause() {
+    userPauseStartedAtMs = android.os.SystemClock.elapsedRealtime()
+    userPausePositionMs = currentPlaybackPositionMs() ?: 0L
+}
+
+/** Nuvio KE port: Play after a pause of 30 s or more starts "Rewind on resume" seconds back. */
+internal fun PlayerRuntimeController.rewindAfterLongPause() {
+    val pausedAt = userPauseStartedAtMs ?: return
+    userPauseStartedAtMs = null
+    if (_playbackTimeline.value.isLive) return
+    val positionMs = currentPlaybackPositionMs() ?: return
+    val target = ResumeRewind.afterPause(
+        pausedAtMs = pausedAt,
+        pausedPositionMs = userPausePositionMs,
+        nowMs = android.os.SystemClock.elapsedRealtime(),
+        positionMs = positionMs,
+        rewindSeconds = resumeRewindSecondsSetting,
+    ) ?: return
+    seekPlaybackTo(target, SeekParameters.PREVIOUS_SYNC)
+    updatePlaybackTimeline(currentPosition = target)
 }

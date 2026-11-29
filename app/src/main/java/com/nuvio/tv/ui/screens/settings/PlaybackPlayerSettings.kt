@@ -162,6 +162,20 @@ internal fun PlaybackPlayerInterfaceSection(
         onToggle = { onUpdate { setOsdClockEnabled(!settings.osdClockEnabled) } },
         enabled = internalPlayer
     )
+    SliderSettingsItem(
+        title = stringResource(R.string.playback_resume_rewind_title),
+        subtitle = stringResource(R.string.playback_resume_rewind_sub),
+        value = settings.resumeRewindSeconds,
+        valueText = if (settings.resumeRewindSeconds == 0) {
+            stringResource(R.string.playback_resume_rewind_off)
+        } else {
+            "${settings.resumeRewindSeconds} s"
+        },
+        minValue = 0,
+        maxValue = PlayerSettings.MAX_RESUME_REWIND_SECONDS,
+        step = 5,
+        onValueChange = { seconds -> onUpdate { setResumeRewindSeconds(seconds) } }
+    )
     SettingsToggleRow(
         title = stringResource(R.string.playback_parental_guide),
         subtitle = stringResource(R.string.playback_parental_guide_sub),

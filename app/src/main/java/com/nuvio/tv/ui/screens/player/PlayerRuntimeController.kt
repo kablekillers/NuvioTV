@@ -553,6 +553,10 @@ class PlayerRuntimeController(
     internal var nextEpisodeThresholdPercentSetting: Float = 98f
     internal var nextEpisodeThresholdMinutesBeforeEndSetting: Float = 2f
     internal var stillWatchingEnabledSetting: Boolean = false
+    /** Nuvio KE port (Rewind on resume). */
+    internal var resumeRewindSecondsSetting: Int = PlayerSettings.DEFAULT_RESUME_REWIND_SECONDS
+    internal var userPauseStartedAtMs: Long? = null
+    internal var userPausePositionMs: Long = 0L
     internal var stillWatchingEpisodeThresholdSetting: Int =
         PlayerSettings.DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
     internal var mpvHi10pGnextSoftwareFallbackEnabledSetting: Boolean = false
