@@ -58,6 +58,15 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.16" to listOf(
+            "Live TV: a fuller classic cable lineup (about 150 channels), with free links tried first and your add-ons as backup.",
+            "Live TV guide fixed: each channel now shows its own listings.",
+            "Fixed: Music closing the app on some Fire TV sticks.",
+            "Trailers play again, and YouTube videos play in the app without asking you to sign in.",
+            "New: built-in VPN in Settings › VPN, which you can turn on and off.",
+            "Multi-View can be picked for every link in US Channels, and Music shows your YouTube Music account.",
+            "New profiles get Live TV right away.",
+        ),
         "1.1.15" to listOf(
             "Fixed: on some TVs the app closed right after picking a profile. Home now skips anything it can't load instead of closing.",
             "If the app ever closes unexpectedly, a crash report now shows the next time you open it. Scan its QR code with your phone and send it to Kable Killers.",
