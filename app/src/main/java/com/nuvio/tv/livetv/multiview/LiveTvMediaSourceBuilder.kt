@@ -56,6 +56,9 @@ internal class LiveTvMediaSourceBuilder(
         // Look for them anyway, the way TV apps do.
         if (item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8) {
             return androidx.media3.exoplayer.hls.HlsMediaSource.Factory(http)
+                // Nuvio KE port: forgiving playlist reading (BOM, no #EXTM3U, variants without
+                // BANDWIDTH) and a TS body refused after 512 bytes instead of read forever.
+                .setPlaylistParserFactory(com.nuvio.tv.livetv.player.LenientHlsPlaylistParserFactory())
                 .setExtractorFactory(
                     captionExtractor(
                         androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory(
