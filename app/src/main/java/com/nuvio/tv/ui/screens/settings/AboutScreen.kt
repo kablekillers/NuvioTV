@@ -190,7 +190,9 @@ fun AboutSettingsContent(
                                 title = "Build",
                                 subtitle = "${com.nuvio.tv.BuildConfig.VERSION_NAME} (${com.nuvio.tv.BuildConfig.VERSION_CODE}) · ${com.nuvio.tv.BuildConfig.BUILD_TYPE} · KE features ${KK_KE_BUILD_TAG}\n" +
                                     "TMDB key: ${if (com.nuvio.tv.BuildConfig.TMDB_API_KEY.isNotBlank()) "yes" else "MISSING"} · " +
-                                    "Trailer preview: ${if (com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.value) "on" else "off"}, last step: ${com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.lastEvent}",
+                                    "Trailer preview: ${if (com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.value) "on" else "off"}, steps: ${com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.lastEvent}\n" +
+                                    "Picked for you: ${com.nuvio.tv.core.scout.ScoutPicksRepository.lastStatus}" +
+                                    " · row has ${com.nuvio.tv.core.scout.ScoutHomeRow.instance?.picks?.value?.size ?: -1} to show",
                                 onClick = {}
                             )
 
@@ -260,4 +262,4 @@ private fun KkSendReportRow(viewModel: com.nuvio.tv.core.report.KkReportViewMode
 }
 
 /** Bumped with each KE-features test build. */
-private const val KK_KE_BUILD_TAG = "test 3 (trailer preview + Scout fix)"
+private const val KK_KE_BUILD_TAG = "test 4"

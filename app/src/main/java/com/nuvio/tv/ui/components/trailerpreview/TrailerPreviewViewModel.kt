@@ -35,9 +35,18 @@ object TrailerPreviewSettings {
     @Volatile
     private var loaded = false
 
-    /** The last step a preview reached (shown in Settings › About › Build, for testing). */
-    @Volatile
-    var lastEvent: String = "nothing yet"
+    /** The last steps a preview reached, newest last (shown in Settings › About › Build, for testing). */
+    private val history = ArrayDeque<String>()
+
+    val lastEvent: String
+        get() = synchronized(history) { if (history.isEmpty()) "nothing yet" else history.joinToString(" › ") }
+
+    fun note(step: String) {
+        synchronized(history) {
+            history.addLast(step)
+            while (history.size > 6) history.removeFirst()
+        }
+    }
 
     fun load(context: Context) {
         if (loaded) return
@@ -84,7 +93,7 @@ class TrailerPreviewViewModel @Inject constructor(
 
     private fun logTiming(event: TrailerPreviewEvent) {
         val line = trailerPreviewTimingLine(event)
-        TrailerPreviewSettings.lastEvent = line
+        TrailerPreviewSettings.note(line.substringBefore(" tmdb:").substringBefore(" tt"))
         Log.d(TIMING_TAG, "+${event.sinceArmMs} ms $line")
     }
 

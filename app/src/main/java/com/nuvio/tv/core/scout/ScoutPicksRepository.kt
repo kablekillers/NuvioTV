@@ -156,16 +156,24 @@ class ScoutPicksRepository @Inject constructor(
                 Log.w(TAG, "Scout store read failed: ${error.javaClass.simpleName}")
                 return
             }
-            if (prefs[ENABLED_KEY] == false) return
-            val due = scoutRebuildDue(decodeCache(prefs[CACHE_KEY]), decodeAttempt(prefs[ATTEMPT_KEY]), language, now)
+            if (prefs[ENABLED_KEY] == false) { lastStatus = "off for this profile"; return }
+            val cache = decodeCache(prefs[CACHE_KEY])
+            val due = scoutRebuildDue(cache, decodeAttempt(prefs[ATTEMPT_KEY]), language, now)
             val ratings = decodeRatings(prefs[RATINGS_KEY])
+            val seeds = scoutSeeds(watched, progress, now, ratings).count { it.weight > 0 }
             // Nothing to ask more of yet (no history, or only minuses): no attempt, so the first title the
             // profile watches or likes builds at once.
-            if (!due || tmdbService.apiKey().isBlank() || scoutSeeds(watched, progress, now, ratings).none { it.weight > 0 }) return
+            when {
+                !due -> { lastStatus = "built (${cache?.picks?.size ?: 0} picks), waiting for tomorrow's"; return }
+                tmdbService.apiKey().isBlank() -> { lastStatus = "no TMDB key"; return }
+                seeds == 0 -> { lastStatus = "no history yet (watched ${watched.size}, in progress ${progress.size})"; return }
+            }
+            lastStatus = "building from $seeds titles…"
 
             val attempt = ScoutAttempt(at = now, language = language, version = SCOUT_CACHE_VERSION)
             if (!write(store) { it[ATTEMPT_KEY] = json.encodeToString(ScoutAttempt.serializer(), attempt) }) return
             val picks = builder.build(watched, progress, ratings, language, now)
+            lastStatus = if (picks.isEmpty()) "built 0 picks from $seeds titles; retrying in 15 min" else "built ${picks.size} picks"
             if (picks.isEmpty()) {
                 // KK fix: an empty build (TMDB unreachable, no usable seeds yet) tries again in 15 minutes
                 // instead of waiting a whole day.
@@ -212,6 +220,10 @@ class ScoutPicksRepository @Inject constructor(
 
     companion object {
         const val FEATURE = "scout"
+
+        /** What the last build try did (Settings › About › Build, for testing). */
+        @Volatile
+        var lastStatus: String = "not tried yet"
         private const val TAG = "ScoutPicksRepository"
         private val ENABLED_KEY = booleanPreferencesKey("enabled")
         private val CACHE_KEY = stringPreferencesKey("picks")

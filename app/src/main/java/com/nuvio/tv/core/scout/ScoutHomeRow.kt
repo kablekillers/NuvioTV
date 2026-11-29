@@ -71,6 +71,7 @@ class ScoutHomeRow @Inject constructor(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                ScoutPicksRepository.lastStatus = "failed: ${error.javaClass.simpleName}"
                 Log.w(TAG, "Picks not built: ${error.javaClass.simpleName}")
             }
         }

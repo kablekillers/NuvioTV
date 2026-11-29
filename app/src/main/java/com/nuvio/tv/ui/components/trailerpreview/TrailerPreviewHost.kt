@@ -97,9 +97,17 @@ class TrailerPreviewHandle internal constructor(
         return machine.focus(candidate)
     }
 
-    /** The registration with [token] lost focus or left composition. */
+    /**
+     * The registration with [token] lost focus or left composition. KK: applied a moment later, so a card
+     * Home redraws (dispose + register again with the same key) keeps its wait instead of restarting it;
+     * a real move to another card is handled at once by that card's register.
+     */
     fun unregister(token: Long) {
-        if (token != 0L) machine.leave(token)
+        if (token == 0L) return
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (machine.isFocusedToken(token)) TrailerPreviewSettings.note("left")
+            machine.leave(token)
+        }, 400)
     }
 
     fun pushAnchor(anchor: TrailerPreviewAnchor) {
@@ -145,14 +153,20 @@ internal fun TrailerPreviewHost(currentRoute: String?, content: @Composable () -
     LaunchedEffect(windowInfo, machine) {
         snapshotFlow { windowInfo.isWindowFocused }.collect { focused ->
             if (focused) machine.resume(TrailerPreviewCancelCause.WINDOW_FOCUS)
-            else machine.cancel(TrailerPreviewCancelCause.WINDOW_FOCUS)
+            else {
+                TrailerPreviewSettings.note("window lost focus")
+                machine.cancel(TrailerPreviewCancelCause.WINDOW_FOCUS)
+            }
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, machine) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_PAUSE -> machine.cancel(TrailerPreviewCancelCause.LIFECYCLE)
+                Lifecycle.Event.ON_PAUSE -> {
+                    TrailerPreviewSettings.note("paused")
+                    machine.cancel(TrailerPreviewCancelCause.LIFECYCLE)
+                }
                 Lifecycle.Event.ON_RESUME -> machine.resume(TrailerPreviewCancelCause.LIFECYCLE)
                 else -> Unit
             }

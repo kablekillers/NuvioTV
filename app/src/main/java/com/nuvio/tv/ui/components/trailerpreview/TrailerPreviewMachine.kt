@@ -184,6 +184,9 @@ class TrailerPreviewMachine(
         return token
     }
 
+    /** Whether [token] is the focused card's current registration (KK diagnostics). */
+    fun isFocusedToken(token: Long): Boolean = token != 0L && token == focusedToken
+
     /** The registration with [token] lost focus or left composition; a stale token is a no-op. */
     fun leave(token: Long) {
         if (token != focusedToken) return
