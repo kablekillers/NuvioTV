@@ -1365,6 +1365,7 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 stage = "event-select-subtitle-internal",
                 message = "index=${event.index}"
             )
+            subtitlesTurnedOnForMute = false // a choice made by hand stays
             autoSubtitleSelected = true
             pendingAddonSubtitleLanguage = null
             pendingAddonSubtitleTrackId = null
@@ -1393,6 +1394,7 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 stage = "event-disable-subtitles",
                 message = "selectedSubtitleIndex=${_uiState.value.selectedSubtitleTrackIndex}"
             )
+            subtitlesTurnedOnForMute = false // a choice made by hand stays
             autoSubtitleSelected = true
             pendingAddonSubtitleLanguage = null
             pendingAddonSubtitleTrackId = null
@@ -1419,6 +1421,7 @@ fun PlayerRuntimeController.onEvent(event: PlayerEvent) {
                 stage = "event-select-subtitle-addon",
                 message = "addonId=${event.subtitle.id} addonLang=${event.subtitle.lang} addonName=${event.subtitle.addonName}"
             )
+            subtitlesTurnedOnForMute = false // a choice made by hand stays
             autoSubtitleSelected = true
             rememberAddonSubtitleSelection(event.subtitle)
             selectAddonSubtitle(event.subtitle)

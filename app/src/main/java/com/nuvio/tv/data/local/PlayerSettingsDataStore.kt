@@ -278,6 +278,8 @@ data class PlayerSettings(
     val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
     /** Nuvio KE port: seconds to go back when resuming saved progress or after a long pause (0 = off). */
     val resumeRewindSeconds: Int = DEFAULT_RESUME_REWIND_SECONDS,
+    /** Turn subtitles on while the volume is at zero or muted (like Kable Killers Mobile). */
+    val subtitlesWhenMuted: Boolean = true,
     val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
     val nextEpisodeThresholdPercent: Float = 99f,
     val nextEpisodeThresholdMinutesBeforeEnd: Float = 2f,
@@ -548,6 +550,7 @@ class PlayerSettingsDataStore @Inject constructor(
     private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled")
     private val stillWatchingEpisodeThresholdKey = intPreferencesKey("still_watching_episode_threshold")
     private val resumeRewindSecondsKey = intPreferencesKey("resume_rewind_seconds")
+    private val subtitlesWhenMutedKey = booleanPreferencesKey("subtitles_when_muted")
     private val nextEpisodeThresholdModeKey = stringPreferencesKey("next_episode_threshold_mode")
     private val nextEpisodeThresholdPercentLegacyKey = intPreferencesKey("next_episode_threshold_percent")
     private val nextEpisodeThresholdMinutesBeforeEndLegacyKey = intPreferencesKey("next_episode_threshold_minutes_before_end")
@@ -946,6 +949,7 @@ class PlayerSettingsDataStore @Inject constructor(
                 preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: false,
                 resumeRewindSeconds = (prefs[resumeRewindSecondsKey] ?: PlayerSettings.DEFAULT_RESUME_REWIND_SECONDS)
                     .coerceIn(0, PlayerSettings.MAX_RESUME_REWIND_SECONDS),
+                subtitlesWhenMuted = prefs[subtitlesWhenMutedKey] ?: true,
                 stillWatchingEnabled = prefs[stillWatchingEnabledKey] ?: false,
                 stillWatchingEpisodeThreshold = prefs[stillWatchingEpisodeThresholdKey]
                     ?.coerceIn(
@@ -1355,6 +1359,10 @@ class PlayerSettingsDataStore @Inject constructor(
         store().edit { prefs ->
             prefs[stillWatchingEnabledKey] = enabled
         }
+    }
+
+    suspend fun setSubtitlesWhenMuted(enabled: Boolean) {
+        store().edit { prefs -> prefs[subtitlesWhenMutedKey] = enabled }
     }
 
     suspend fun setResumeRewindSeconds(seconds: Int) {

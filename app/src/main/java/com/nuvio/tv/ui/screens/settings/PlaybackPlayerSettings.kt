@@ -162,6 +162,12 @@ internal fun PlaybackPlayerInterfaceSection(
         onToggle = { onUpdate { setOsdClockEnabled(!settings.osdClockEnabled) } },
         enabled = internalPlayer
     )
+    SettingsToggleRow(
+        title = "Subtitles when muted",
+        subtitle = "Turn subtitles on when the volume is at zero or muted, and off again when it comes back up. Works with the box's own volume; remotes that only change the TV's volume can't be seen.",
+        checked = settings.subtitlesWhenMuted,
+        onToggle = { onUpdate { setSubtitlesWhenMuted(!settings.subtitlesWhenMuted) } }
+    )
     SliderSettingsItem(
         title = stringResource(R.string.playback_resume_rewind_title),
         subtitle = stringResource(R.string.playback_resume_rewind_sub),

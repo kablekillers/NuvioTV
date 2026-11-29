@@ -525,6 +525,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStillWatchingEnabled(enabled)
     }
 
+    suspend fun setSubtitlesWhenMuted(enabled: Boolean) {
+        playerSettingsDataStore.setSubtitlesWhenMuted(enabled)
+    }
+
     suspend fun setResumeRewindSeconds(seconds: Int) {
         playerSettingsDataStore.setResumeRewindSeconds(seconds)
     }

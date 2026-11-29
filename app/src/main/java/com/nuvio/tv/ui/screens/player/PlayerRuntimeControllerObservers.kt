@@ -406,6 +406,8 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             nextEpisodeThresholdMinutesBeforeEndSetting = settings.nextEpisodeThresholdMinutesBeforeEnd
             stillWatchingEnabledSetting = settings.stillWatchingEnabled
             resumeRewindSecondsSetting = settings.resumeRewindSeconds
+            subtitlesWhenMutedSetting = settings.subtitlesWhenMuted
+            startMuteSubtitleWatch()
             stillWatchingEpisodeThresholdSetting = settings.stillWatchingEpisodeThreshold
 
             // VOD cache config is gated by the "Custom Playback Buffers" master.
