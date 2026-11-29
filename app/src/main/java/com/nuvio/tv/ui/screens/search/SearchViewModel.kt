@@ -117,7 +117,17 @@ class SearchViewModel @Inject constructor(
         const val MAX_RECENT_SEARCHES = 8
     }
 
+    /** Nuvio KE port: Discover results through the active profile's content filter. */
+    private fun kkContentFiltered(items: List<MetaPreview>): List<MetaPreview> =
+        com.nuvio.tv.core.contentfilter.ContentFilterManager.instance?.filterItems(items) ?: items
+
     init {
+        // Nuvio KE port: re-judge results when TMDB facts arrive for titles still being checked.
+        com.nuvio.tv.core.contentfilter.ContentFilterManager.instance?.let { manager ->
+            viewModelScope.launch {
+                manager.changes.collect { if (catalogsMap.isNotEmpty()) scheduleCatalogRowsUpdate() }
+            }
+        }
         posterOptions.bind(viewModelScope)
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
@@ -890,8 +900,15 @@ class SearchViewModel @Inject constructor(
             } else {
                 orderedRows
             }
+            // Nuvio KE port: the active profile's content filters and rating limit.
+            val contentFilter = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance
+                ?.takeIf { it.active.value != null }
+            val shownRows = if (contentFilter == null) filteredRows else filteredRows.map { row ->
+                if (row.isLoading && row.items.firstOrNull()?.id?.startsWith("__placeholder_") == true) row
+                else contentFilter.filterRow(row)
+            }
             state.copy(
-                catalogRows = filteredRows
+                catalogRows = shownRows
             )
         }
     }
@@ -1041,7 +1058,7 @@ class SearchViewModel @Inject constructor(
         val remaining = pending.drop(DISCOVER_SHOW_MORE_BATCH)
         _uiState.update {
             it.copy(
-                discoverResults = it.discoverResults + nextBatch,
+                discoverResults = it.discoverResults + kkContentFiltered(nextBatch),
                 pendingDiscoverResults = remaining
             )
         }
@@ -1136,7 +1153,7 @@ class SearchViewModel @Inject constructor(
                             it.copy(
                                 discoverLoading = false,
                                 discoverLoadingMore = false,
-                                discoverResults = visible,
+                                discoverResults = kkContentFiltered(visible),
                                 pendingDiscoverResults = pending,
                                 discoverHasMore = if (shouldStopPagination) false else result.data.hasMore,
                                 discoverPage = if (shouldStopPagination) it.discoverPage else currentPage

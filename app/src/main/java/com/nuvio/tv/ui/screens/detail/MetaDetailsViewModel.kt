@@ -1040,6 +1040,11 @@ class MetaDetailsViewModel @Inject constructor(
     }
 
     private suspend fun applyMetaWithEnrichment(meta: Meta) {
+        // Nuvio KE port: a title outside this profile's rating limit or content filters never opens.
+        com.nuvio.tv.core.contentfilter.ContentFilterManager.instance?.blockReason(meta)?.let { reason ->
+            _uiState.update { it.copy(isLoading = false, meta = null, error = reason) }
+            return
+        }
         if (!isServerItem) loadMoreLikeThisAsync(meta)
         val enriched = if (isServerItem) meta else enrichMeta(meta)
 
