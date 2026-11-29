@@ -20,7 +20,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
@@ -62,8 +61,10 @@ object KkReportBuilder {
         val process = ProcessBuilder("logcat", "-d", "-v", "time", "-t", LOG_LINES.toString(), "--pid=${Process.myPid()}")
             .redirectErrorStream(true)
             .start()
+        // logcat -d exits once it has printed the buffer. (No waitFor(timeout): that's API 26+,
+        // and Fire OS 6 sticks are API 25.)
         val text = process.inputStream.bufferedReader().use { it.readText() }
-        process.waitFor(3, TimeUnit.SECONDS)
+        runCatching { process.destroy() }
         text.ifBlank { "Empty." }
     }.getOrElse { "Not readable (${it.javaClass.simpleName})." }
 

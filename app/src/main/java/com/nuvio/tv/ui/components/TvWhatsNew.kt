@@ -149,7 +149,10 @@ fun TvWhatsNewHost() {
         }
         val list = TvWhatsNewNotes.byVersion[version]
             ?: runCatching { releaseNotesFromGitHub(version) }.getOrDefault(emptyList())
-        if (list.isEmpty()) TvWhatsNewStorage.setLastSeen(context, version) else notes = list
+        // Marked seen as it opens (Nuvio KE 1.1.1 fix): a box that fails to show can't close the
+        // app again on the next start.
+        TvWhatsNewStorage.setLastSeen(context, version)
+        if (list.isNotEmpty()) notes = list
     }
 
     val current = notes ?: return
