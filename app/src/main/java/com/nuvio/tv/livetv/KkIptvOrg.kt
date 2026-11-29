@@ -89,7 +89,7 @@ class KkIptvOrg @Inject constructor(
 
         private val attr = Regex("""([a-zA-Z-]+)="([^"]*)"""")
         /** "(1080p)", "(United States)", "[Geo-blocked]", "[Not 24/7]". */
-        private val bracketed = Regex("""\s*\([^)]*\)|\s*\[[^]]*]""")
+        private val bracketed = Regex("""\s*\([^)]*\)|\s*\[[^\]]*\]""")
 
         /** Pulls the lineup channels out of the playlist text. */
         internal fun parse(text: String): Map<String, List<KkIptvLink>> {
