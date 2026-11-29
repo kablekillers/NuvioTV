@@ -29,10 +29,10 @@ class AddonChannelStreamResolver @Inject constructor(
 ) {
     private val cache = ConcurrentHashMap<String, Pair<Long, List<AddonStreamSource>>>()
 
-    suspend fun resolve(channel: LiveChannel): Result<List<AddonStreamSource>> {
-        // Kable Killers channels: every add-on that carries the channel, best add-on first.
+    suspend fun resolve(channel: LiveChannel, skipFree: Boolean = false): Result<List<AddonStreamSource>> {
+        // Kable Killers channels: free iptv-org links first, then every add-on that carries it.
         com.nuvio.tv.livetv.KkLiveChannels.slugOf(channel.url)?.let { slug ->
-            val sources = kkChannels.resolve(slug)
+            val sources = kkChannels.resolve(slug, skipFree)
             return if (sources.isEmpty()) {
                 Result.failure(IllegalStateException("None of your add-ons has a working link for ${channel.name} right now."))
             } else Result.success(sources)

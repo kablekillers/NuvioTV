@@ -329,10 +329,12 @@ class KkLiveChannels @Inject constructor(
      * checked and any that answer are used. Only when none does are the add-ons that carry the
      * channel asked (best first, clearly dead links skipped). Unchecked iptv-org links go last.
      */
-    suspend fun resolve(slug: String): List<AddonStreamSource> = withContext(Dispatchers.Default) {
+    suspend fun resolve(slug: String, skipFree: Boolean = false): List<AddonStreamSource> = withContext(Dispatchers.Default) {
+        // A free link that passed the check but wouldn't play: straight to the add-ons.
+        if (skipFree) return@withContext addonLinks(slug)
         val core = KkCoreLineup.channels.firstOrNull { slugOfName(it.name) == slug }
         val free = core?.let { c -> runCatching { iptvOrg.links()[c.name] }.getOrNull() }.orEmpty()
-            .map { AddonStreamSource(url = it.url, headers = it.headers, label = "Free TV · ${it.title}", qualityValue = 0) }
+            .map { AddonStreamSource(url = it.url, headers = it.headers, label = FREE_LABEL + it.title, qualityValue = 0) }
         // The channel link is a redirect, which can't carry headers: links needing none first.
         val (plain, needHeaders) = free.partition { it.headers.isEmpty() }
         val tried = coroutineScope {
@@ -389,6 +391,8 @@ class KkLiveChannels @Inject constructor(
         const val BASE = "http://127.0.0.1:$PORT/kk"
         const val PLAYLIST_URL = "$BASE/playlist.m3u"
         const val PLAYLIST_NAME = "Kable Killers"
+        /** Label of the free iptv-org links (the player falls back to the add-ons when one won't play). */
+        const val FREE_LABEL = "Free TV · "
         private const val CHANNEL_PREFIX = "$BASE/ch/"
         /** How old the channel list can get before it's scanned again in the background. */
         private const val TTL_MILLIS = 6 * 60 * 60_000L

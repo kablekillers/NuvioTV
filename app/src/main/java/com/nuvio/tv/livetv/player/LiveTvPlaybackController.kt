@@ -712,6 +712,8 @@ class LiveTvPlaybackController @Inject constructor(
 
     /** Other links to try, in turn, if the current one can't be played (catch-up variants). */
     private val fallbackUrls = ArrayDeque<String>()
+    /** The Kable Killers channel now playing a free iptv-org link (add-ons are its backup). */
+    private var kkFreeChannel: LiveChannel? = null
     /** The catch-up now playing has actually started (pictures moving), at least once. */
     @Volatile private var archiveStarted = false
 
@@ -722,17 +724,20 @@ class LiveTvPlaybackController @Inject constructor(
         fallbacks: List<String>,
         catchupStartMs: Long?,
         catchupLeadMs: Long,
-        catchupPrimaryUrl: String?
+        catchupPrimaryUrl: String?,
+        skipFree: Boolean = false,
     ) {
         addonResolveJob?.cancel()
         currentChannel = channel
         currentUrl = null
         _state.value = LivePlaybackState(channelKey = channel.key, isBuffering = true)
         addonResolveJob = scope.launch {
-            val result = addonStreamResolver.resolve(channel)
+            val result = addonStreamResolver.resolve(channel, skipFree)
             if (!isActive || _state.value.channelKey != channel.key) return@launch
             result.onSuccess { sources ->
                 val first = sources.firstOrNull() ?: return@onSuccess
+                // A free iptv-org link: if it won't play, the channel's add-on links are tried next.
+                kkFreeChannel = if (first.label.startsWith(com.nuvio.tv.livetv.KkLiveChannels.FREE_LABEL)) channel else null
                 val resolved = channel.copy(
                     url = first.url,
                     headers = channel.headers + first.headers,
@@ -2302,6 +2307,15 @@ class LiveTvPlaybackController @Inject constructor(
             )
         }
         _state.value = _state.value.copy(error = reason, isBuffering = false, reconnectAttempt = attempt)
+        // A free iptv-org link that won't play: the channel's add-on links instead.
+        val free = kkFreeChannel
+        if (free != null && _state.value.catchupTitle == null && free.key == currentChannel?.key) {
+            kkFreeChannel = null
+            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${free.name}: free link failed ($reason); trying the add-ons")
+            reconnectJob?.cancel()
+            resolveAddonAndPlay(free, null, null, emptyList(), null, 0L, null, skipFree = true)
+            return
+        }
         if (_state.value.catchupTitle == null && attempt == 2) {
             currentChannel?.let { if (tryGameFailover(it, "failed")) return }
             val key = currentChannel?.key
