@@ -140,7 +140,7 @@ class KkLiveServer @Inject constructor(
                 }
                 path.startsWith("/kk/ch/") -> {
                     val slug = path.removePrefix("/kk/ch/").trim('/')
-                    val stream = runBlocking { withTimeoutOrNull(30_000) { channels.resolve(slug).firstOrNull() } }
+                    val stream = runBlocking { withTimeoutOrNull(40_000) { channels.resolve(slug).firstOrNull() } }
                     if (stream == null) {
                         newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "No working link for this channel right now")
                     } else {

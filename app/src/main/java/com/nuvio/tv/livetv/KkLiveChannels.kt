@@ -60,6 +60,7 @@ class KkLiveChannels @Inject constructor(
     private val addonRepository: AddonRepository,
     private val catalogRepository: CatalogRepository,
     private val streamRepository: StreamRepository,
+    private val iptvOrg: KkIptvOrg,
 ) {
     /** Set by [KkLiveServer]: where the last channel list is kept, so channels play straight after a restart. */
     var save: ((String) -> Unit)? = null
@@ -291,11 +292,12 @@ class KkLiveChannels @Inject constructor(
         } else {
             channels(force)
         }
-        if (list.isEmpty()) error("No US channels found in your add-ons yet")
+        val withFree = withFreeChannels(list)
+        if (withFree.isEmpty()) error("No US channels found in your add-ons yet")
         return buildString {
             // Free daily US TV guide (XMLTV); Live TV matches it to channels by name.
             append("#EXTM3U x-tvg-url=\"").append(GUIDE_URL).append("\"\n")
-            list.forEach { c ->
+            withFree.forEach { c ->
                 val name = c.name.replace(",", " ").replace("\"", "'")
                 append("#EXTINF:-1 tvg-id=\"kk.").append(c.slug).append("\" tvg-name=\"").append(name).append('"')
                 c.logo?.let { append(" tvg-logo=\"").append(it.replace("\"", "%22")).append('"') }
@@ -306,10 +308,46 @@ class KkLiveChannels @Inject constructor(
     }
 
     /**
-     * Playable links for the channel: asks the add-ons that carry it (best first), skips links
-     * that are clearly dead, working ones first.
+     * The add-on channels plus the lineup channels only the free iptv-org list has, in lineup
+     * order; channels without a logo take iptv-org's.
+     */
+    private suspend fun withFreeChannels(list: List<KkLiveChannel>): List<KkLiveChannel> {
+        val free = runCatching { iptvOrg.links() }.getOrDefault(emptyMap())
+        if (free.isEmpty()) return list
+        val have = list.map { it.name }.toHashSet()
+        val extra = KkCoreLineup.channels.filter { it.name !in have && free[it.name].orEmpty().isNotEmpty() }.map { core ->
+            KkLiveChannel(slug = slugOfName(core.name), name = core.name, group = core.group, sources = emptyList())
+        }
+        val order = KkCoreLineup.channels.withIndex().associate { it.value.name to it.index }
+        return (list + extra)
+            .map { c -> if (c.logo.isNullOrBlank()) c.copy(logo = free[c.name]?.firstNotNullOfOrNull { it.logo }) else c }
+            .sortedBy { order[it.name] ?: Int.MAX_VALUE }
+    }
+
+    /**
+     * Playable links for the channel. The free iptv-org links come first: the first few are
+     * checked and any that answer are used. Only when none does are the add-ons that carry the
+     * channel asked (best first, clearly dead links skipped). Unchecked iptv-org links go last.
      */
     suspend fun resolve(slug: String): List<AddonStreamSource> = withContext(Dispatchers.Default) {
+        val core = KkCoreLineup.channels.firstOrNull { slugOfName(it.name) == slug }
+        val free = core?.let { c -> runCatching { iptvOrg.links()[c.name] }.getOrNull() }.orEmpty()
+            .map { AddonStreamSource(url = it.url, headers = it.headers, label = "Free TV · ${it.title}", qualityValue = 0) }
+        // The channel link is a redirect, which can't carry headers: links needing none first.
+        val (plain, needHeaders) = free.partition { it.headers.isEmpty() }
+        val tried = coroutineScope {
+            plain.take(4).map { link ->
+                async { link to (withTimeoutOrNull(7_000) { runCatching { LiveLinkChecker.probeOnce(link.url, link.headers) }.getOrNull() } == true) }
+            }.awaitAll()
+        }
+        val freeWorking = tried.filter { it.second }.map { it.first }
+        if (freeWorking.isNotEmpty()) return@withContext freeWorking
+        val fromAddons = runCatching { addonLinks(slug) }.getOrElse { if (it is CancellationException) throw it; emptyList() }
+        fromAddons + tried.map { it.first } + plain.drop(4) + needHeaders
+    }
+
+    /** The add-on links for the channel, working ones first. */
+    private suspend fun addonLinks(slug: String): List<AddonStreamSource> = withContext(Dispatchers.Default) {
         val addonsNow = activeAddons()
         val keyNow = addonsKey(addonsNow)
         val known = if (haveListFor(keyNow)) channels() else scan(addonsNow, keyNow)
@@ -493,7 +531,7 @@ internal object KkCoreLineup {
         KkCoreChannel("AMC", "Entertainment"),
         KkCoreChannel("A&E", "Entertainment", "A and E", "AE", "A&E Network"),
         KkCoreChannel("Bravo", "Entertainment"),
-        KkCoreChannel("E!", "Entertainment", "E Entertainment", "E! Entertainment"),
+        KkCoreChannel("E!", "Entertainment", "E Entertainment", "E! Entertainment", "E! East"),
         KkCoreChannel("Syfy", "Entertainment", "Sci Fi"),
         KkCoreChannel("Comedy Central", "Entertainment"),
         KkCoreChannel("Paramount Network", "Entertainment", "Spike", "Spike TV"),
@@ -525,7 +563,7 @@ internal object KkCoreLineup {
         KkCoreChannel("Starz", "Movies", "Starz East"),
         KkCoreChannel("TCM", "Movies", "Turner Classic Movies"),
         KkCoreChannel("FXM", "Movies", "FX Movie Channel"),
-        KkCoreChannel("Hallmark Movies & Mysteries", "Movies", "Hallmark Movies and Mysteries", "HMM"),
+        KkCoreChannel("Hallmark Movies & Mysteries", "Movies", "Hallmark Movies and Mysteries", "HMM", "Hallmark Mystery"),
         KkCoreChannel("Lifetime Movies", "Movies", "LMN", "Lifetime Movie Network"),
         // Kids
         KkCoreChannel("Disney Channel", "Kids", "Disney", "Disney East"),
