@@ -1361,6 +1361,16 @@ private fun StreamCard(
                     }
                 }
 
+                // Nuvio KE port: compatibility warning for streams this TV can't decode in hardware.
+                val decodeWarning = remember(stream) { com.nuvio.tv.core.player.DecodeCapability.warning(stream) }
+                if (decodeWarning != null) {
+                    Text(
+                        text = decodeWarning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.ui.graphics.Color(0xFFFFB74D)
+                    )
+                }
+
                 if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
                     if (stream.badges.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints?.videoSize != null)) {
                         StreamBadgeChips(
