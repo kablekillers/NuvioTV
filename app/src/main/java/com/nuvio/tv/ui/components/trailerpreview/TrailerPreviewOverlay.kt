@@ -365,7 +365,7 @@ private fun PreviewFrame(handle: TrailerPreviewHandle, state: TrailerPreviewStat
                 fadeInFirstFrame = false,
                 // C7: a preview starts at 2 s buffered; hero and Detail trailers keep 5 s.
                 quickStart = true,
-                onEnded = machine::onEndedOrError,
+                onEnded = { TrailerPreviewSettings.note("ended"); machine.onEndedOrError() },
                 onFirstFrameRendered = machine::onFirstFrame,
                 // The card is always muted, the panel always has sound (D11).
                 muted = !panel,
@@ -378,7 +378,7 @@ private fun PreviewFrame(handle: TrailerPreviewHandle, state: TrailerPreviewStat
                 },
                 cropToFill = true,
                 startPositionMs = state.startPositionMs,
-                onError = machine::onEndedOrError,
+                onError = { TrailerPreviewSettings.note("player error"); machine.onEndedOrError() },
                 focusable = false,
                 onPlayingChanged = { playing -> if (playing) machine.onPlaying() },
                 onVideoSizeChanged = { aspect ->

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,6 +116,10 @@ fun ContentCard(
     onLongPress: (() -> Unit)? = null,
     onClick: () -> Unit = {}
 ) {
+    // With the KE trailer preview on, it owns trailers on cards.
+    val trailerPreviewOn by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.collectAsState()
+    @Suppress("NAME_SHADOWING")
+    val focusedPosterBackdropTrailerEnabled = focusedPosterBackdropTrailerEnabled && !trailerPreviewOn
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
@@ -319,7 +324,6 @@ fun ContentCard(
                 .trailerPreviewCard(
                     item = item,
                     focused = previewFocused,
-                    enabled = !focusedPosterBackdropTrailerEnabled,
                     onOpen = onClick
                 )
                 .onFocusChanged { state -> if (previewFocused != state.isFocused) previewFocused = state.isFocused }

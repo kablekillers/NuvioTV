@@ -97,8 +97,19 @@ class TrailerPreviewViewModel @Inject constructor(
         Log.d(TIMING_TAG, "+${event.sinceArmMs} ms $line")
     }
 
-    private suspend fun resolve(candidate: TrailerPreviewCandidate): TrailerPreviewSource? =
-        withContext(Dispatchers.IO) { resolveTrailerPreviewSource(trailerService, tmdbService, candidate) }
+    private suspend fun resolve(candidate: TrailerPreviewCandidate): TrailerPreviewSource? {
+        val found = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+            withContext(Dispatchers.IO) { resolveTrailerPreviewSource(trailerService, tmdbService, candidate) }
+        }
+        TrailerPreviewSettings.note(
+            when {
+                found == null -> "no trailer found"
+                "imdb" in found.videoUrl || "media-amazon" in found.videoUrl -> "found on IMDb"
+                else -> "found on YouTube"
+            }
+        )
+        return found
+    }
 }
 
 private const val TAG = "TrailerPreview"
