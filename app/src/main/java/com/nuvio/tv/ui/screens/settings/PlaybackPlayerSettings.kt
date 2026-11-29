@@ -164,7 +164,7 @@ internal fun PlaybackPlayerInterfaceSection(
     )
     SettingsToggleRow(
         title = "Subtitles when muted",
-        subtitle = "Turn subtitles on when the volume is at zero or muted, and off again when it comes back up. Works with the box's own volume; remotes that only change the TV's volume can't be seen.",
+        subtitle = "Turn subtitles on when the volume is at zero or muted, and off when it comes back up. Remotes that change the TV's volume (Fire Stick, most onn setups) can't be seen: there, hold Down during playback to turn subtitles on or off.",
         checked = settings.subtitlesWhenMuted,
         onToggle = { onUpdate { setSubtitlesWhenMuted(!settings.subtitlesWhenMuted) } }
     )

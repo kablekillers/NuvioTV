@@ -268,4 +268,4 @@ private fun KkSendReportRow(viewModel: com.nuvio.tv.core.report.KkReportViewMode
 }
 
 /** Bumped with each KE-features test build. */
-private const val KK_KE_BUILD_TAG = "test 5"
+private const val KK_KE_BUILD_TAG = "test 6"

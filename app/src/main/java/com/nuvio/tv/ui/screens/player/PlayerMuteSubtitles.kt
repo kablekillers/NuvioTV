@@ -74,3 +74,40 @@ internal fun PlayerRuntimeController.onDeviceVolumeChanged() {
         _uiState.update { it.copy(selectedSubtitleTrackIndex = -1, selectedAddonSubtitle = null) }
     }
 }
+
+/**
+ * Hold Down on the remote (controls hidden) to turn subtitles on or off: on picks English first,
+ * else the first track (built-in before add-on). For TVs and Fire Sticks, whose remotes change the
+ * TV's volume where the box can't see it, so "subtitles when muted" can't work there.
+ */
+internal fun PlayerRuntimeController.toggleSubtitlesByHold() {
+    val state = _uiState.value
+    subtitlesTurnedOnForMute = false
+    if (state.selectedSubtitleTrackIndex >= 0 || state.selectedAddonSubtitle != null) {
+        disableSubtitles()
+        _uiState.update { it.copy(selectedSubtitleTrackIndex = -1, selectedAddonSubtitle = null) }
+        quickToast("Subtitles off")
+        return
+    }
+    fun english(lang: String?) = lang?.lowercase()?.let { it.startsWith("en") || it == "eng" } == true
+    val tracks = state.subtitleTracks.filterNot { it.isForced }
+    val track = tracks.firstOrNull { english(it.language) } ?: tracks.firstOrNull()
+    if (track != null) {
+        selectSubtitleTrack(track.index)
+        _uiState.update { it.copy(selectedSubtitleTrackIndex = track.index, selectedAddonSubtitle = null) }
+        quickToast("Subtitles on" + (track.language?.let { ": $it" } ?: track.name.takeIf { it.isNotBlank() }?.let { ": $it" } ?: ""))
+        return
+    }
+    val addon = state.addonSubtitles.firstOrNull { english(it.lang) } ?: state.addonSubtitles.firstOrNull()
+    if (addon == null) {
+        quickToast("No subtitles for this video")
+        return
+    }
+    selectAddonSubtitle(addon)
+    _uiState.update { it.copy(selectedAddonSubtitle = addon) }
+    quickToast("Subtitles on: ${addon.lang}")
+}
+
+private fun PlayerRuntimeController.quickToast(text: String) {
+    runCatching { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
+}
