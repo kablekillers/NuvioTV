@@ -12,6 +12,7 @@
 //   POST /v1/qr/start  device info         -> backup QR code for when Nuvio is down
 //   POST /v1/qr/poll   code + poll token   -> waiting / approved (device key) / denied / expired
 //   POST /v1/vpn/claim device key          -> this device's built-in VPN config (from the owner's pool)
+//   POST /v1/report    device key + text   -> a diagnostic report saved under a short code (KK-XXXXXX)
 // QR link page (owner scans and approves): /link/<code>
 // Owner page: /admin (password = ADMIN_PASSWORD secret)
 
@@ -19,6 +20,7 @@ import { handleAdmin } from "./admin.js";
 import { handleLinkPage, handleQrPoll, handleQrStart } from "./qr.js";
 import { handlePush, handleUnlock } from "./edit.js";
 import { claimConfig } from "./vpn.js";
+import { saveReport } from "./reports.js";
 import { captureProfileOne, NuvioUnauthorized, NuvioUnavailable, verifyNuvioUser } from "./nuvio.js";
 import {
   authenticateDevice, clearPinFailures, clearUploadLease, getCurrent, originOf, pinBlocked, recordPinFailure,
@@ -162,6 +164,15 @@ async function handleVpnClaim(request, env) {
   return json({ ok: true, config_id: row.id, label: row.label, config: row.config });
 }
 
+async function handleReport(request, env) {
+  const device = await deviceFromRequest(request, env);
+  if (!device) return json({ error: "Unknown or blocked device" }, 401);
+  const body = await readJson(request, 256 * 1024);
+  const saved = await saveReport(env.DB, device, body);
+  if (saved.error) return json({ error: saved.error }, saved.status);
+  return json({ ok: true, code: saved.code });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -181,6 +192,7 @@ export default {
         case "POST /v1/qr/start": return await handleQrStart(request, env, url);
         case "POST /v1/qr/poll": return await handleQrPoll(request, env);
         case "POST /v1/vpn/claim": return await handleVpnClaim(request, env);
+        case "POST /v1/report": return await handleReport(request, env);
         default: return json({ error: "Not found" }, 404);
       }
     } catch (error) {
