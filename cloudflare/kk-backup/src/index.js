@@ -124,11 +124,18 @@ async function handlePing(request, env) {
 async function handleConfig(request, env) {
   const device = await deviceFromRequest(request, env);
   if (!device) return json({ error: "Unknown or blocked device" }, 401);
-  const current = await getCurrent(env.DB, device.account_email);
+  const current = await getCurrent(env.DB, device.account_email, { withPayload: true });
   if (!current) return json({ error: "No backup saved for this login yet" }, 404);
   await touchDevice(env.DB, device.id, { field: "restore", country: country(request) });
-  const payload = JSON.parse(current.payload);
-  return json({ snapshot_id: current.snapshot_id, saved_at: current.created_at, ...payload });
+  // The stored copy is already a JSON object: add our two fields to the front of it as text
+  // instead of parsing and re-encoding the whole Profile 1 setup (same response, far less CPU).
+  const payload = String(current.payload).trim();
+  if (!payload.startsWith("{")) return json({ error: "Saved backup is damaged" }, 500);
+  const prefix = JSON.stringify({ snapshot_id: current.snapshot_id, saved_at: current.created_at }).slice(0, -1);
+  const body = payload === "{}" ? `${prefix}}` : `${prefix},${payload.slice(1)}`;
+  return new Response(body, {
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+  });
 }
 
 async function handlePinLogin(request, env) {

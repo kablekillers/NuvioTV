@@ -81,7 +81,7 @@ export async function handlePush(request, env) {
   const pushed = validSurfaces(body.surfaces);
   if (!pushed) return json({ error: "Nothing to save" }, 400);
 
-  const current = await getCurrent(env.DB, email);
+  const current = await getCurrent(env.DB, email, { withPayload: true });
   if (!current) return json({ error: "No backup saved for this login yet" }, 404);
   const base = JSON.parse(current.payload);
   // Only the parts this app sent change; the rest (e.g. the other app's settings, profiles) stay.

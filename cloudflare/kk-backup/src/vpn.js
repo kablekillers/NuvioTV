@@ -38,15 +38,12 @@ export function endpointHost(text) {
 
 /** Adds configs to the pool, skipping ones already there. Returns how many were added. */
 export async function addConfigs(db, configs, at = now()) {
-  let added = 0;
-  for (const config of configs) {
-    const hash = await sha256Hex(config);
-    const result = await db.prepare(
-      `INSERT OR IGNORE INTO vpn_configs (sha256, config, label, created_at) VALUES (?, ?, ?, ?)`
-    ).bind(hash, config, endpointHost(config), at).run();
-    if (result.meta?.changes) added++;
-  }
-  return added;
+  if (!configs.length) return 0;
+  const hashes = await Promise.all(configs.map((config) => sha256Hex(config)));
+  const insert = db.prepare(`INSERT OR IGNORE INTO vpn_configs (sha256, config, label, created_at) VALUES (?, ?, ?, ?)`);
+  // One round trip for the whole upload instead of one per config.
+  const results = await db.batch(configs.map((config, i) => insert.bind(hashes[i], config, endpointHost(config), at)));
+  return results.reduce((added, result) => added + (result.meta?.changes ? 1 : 0), 0);
 }
 
 /** The device's config, giving it the next free one if it has none. Null when the pool is empty. */
