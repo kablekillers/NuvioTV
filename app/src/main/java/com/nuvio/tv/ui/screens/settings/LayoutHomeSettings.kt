@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -161,6 +164,17 @@ internal fun LayoutHomeContentSection(
         checked = uiState.catalogTypeSuffixEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetCatalogTypeSuffixEnabled(!uiState.catalogTypeSuffixEnabled)) }
     )
+    // Nuvio KE port (Scout): the profile's "Picked for you" Home row.
+    com.nuvio.tv.core.scout.ScoutHomeRow.instance?.let { scout ->
+        val scoutOn by scout.enabled.collectAsState(initial = true)
+        val scope = rememberCoroutineScope()
+        SettingsToggleRow(
+            title = "Picked for you",
+            subtitle = "A Home row of titles like the ones this profile watched and liked, updated once a day.",
+            checked = scoutOn,
+            onToggle = { scope.launch { scout.setEnabled(!scoutOn) } }
+        )
+    }
     SettingsToggleRow(
         title = stringResource(R.string.layout_hide_unreleased),
         subtitle = stringResource(R.string.layout_hide_unreleased_sub),

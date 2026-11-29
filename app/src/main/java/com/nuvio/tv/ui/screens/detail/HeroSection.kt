@@ -27,6 +27,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.ThumbUpOffAlt
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -302,6 +307,8 @@ fun HeroContentSection(
                             )
                         }
 
+                        ScoutRateButton(meta = meta, onFocused = onHeroActionFocused)
+
                         if (showRandomEpisodeButton) {
                             ShuffleButton(
                                 active = episodeShuffle.enabled,
@@ -524,6 +531,57 @@ private fun ActionIconButtonPainter(
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
+/** Nuvio KE port (Scout): Not for me / Like / Love, which steer the Picked for you row. */
+@Composable
+private fun ScoutRateButton(meta: Meta, onFocused: () -> Unit) {
+    val rateViewModel: ScoutRateViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val visible by rateViewModel.visible.collectAsState()
+    val rating by rateViewModel.rating.collectAsState()
+    if (meta.apiType != "movie" && meta.apiType != "series" && meta.apiType != "tv") return
+    LaunchedEffect(meta.id, meta.imdbId) {
+        rateViewModel.bind(meta.id, meta.imdbId, meta.apiType != "movie", meta.name)
+    }
+    if (!visible) return
+    var open by remember { mutableStateOf(false) }
+    ActionIconButton(
+        icon = when (rating) {
+            com.nuvio.tv.core.scout.ScoutRating.NOT_FOR_ME -> Icons.Default.ThumbDown
+            com.nuvio.tv.core.scout.ScoutRating.LIKE -> Icons.Default.ThumbUp
+            com.nuvio.tv.core.scout.ScoutRating.LOVE -> Icons.Default.Favorite
+            null -> Icons.Default.ThumbUpOffAlt
+        },
+        contentDescription = "Rate",
+        onClick = { open = true },
+        selected = rating != null,
+        selectedContainerColor = Color.White,
+        selectedContentColor = Color.Black,
+        onFocused = onFocused
+    )
+    if (open) {
+        com.nuvio.tv.ui.components.NuvioDialog(
+            onDismiss = { open = false },
+            title = "Rate ${meta.name}",
+            subtitle = "Steers this profile's Picked for you row."
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
+                listOf(
+                    com.nuvio.tv.core.scout.ScoutRating.LOVE to "Love it",
+                    com.nuvio.tv.core.scout.ScoutRating.LIKE to "Like it",
+                    com.nuvio.tv.core.scout.ScoutRating.NOT_FOR_ME to "Not for me"
+                ).forEach { (choice, label) ->
+                    androidx.tv.material3.Button(
+                        onClick = {
+                            rateViewModel.choose(if (rating == choice) null else choice)
+                            open = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (rating == choice) "$label ✓  (press to clear)" else label) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ActionIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,

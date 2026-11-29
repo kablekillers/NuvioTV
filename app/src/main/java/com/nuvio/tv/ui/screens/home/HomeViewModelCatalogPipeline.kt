@@ -631,10 +631,17 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         // Nuvio KE port: the active profile's content filters and rating limit.
         val contentFilter = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance
             ?.takeIf { it.active.value != null }
-        val orderedRows = if (contentFilter != null) {
+        val filteredRows = if (contentFilter != null) {
             releasedRows.map(contentFilter::filterRow)
         } else {
             releasedRows
+        }
+        // Nuvio KE port (Scout): the profile's "Picked for you" row, second on Home.
+        val scoutRow = com.nuvio.tv.core.scout.ScoutHomeRow.instance?.row()
+        val orderedRows = if (scoutRow != null && filteredRows.none { it.addonId == scoutRow.addonId }) {
+            filteredRows.toMutableList().apply { add(minOf(1, size), scoutRow) }
+        } else {
+            filteredRows
         }
         val selectedHeroCatalogSet = heroCatalogKeys.toSet()
         val orderedKeySet = orderedKeys.toSet()

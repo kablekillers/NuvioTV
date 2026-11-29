@@ -865,6 +865,13 @@ class HomeViewModel @Inject constructor(
      * arrive (titles waiting on them are hidden until then).
      */
     private fun observeContentFilter() {
+        // Nuvio KE port (Scout): build today's picks, and redraw Home when they change.
+        com.nuvio.tv.core.scout.ScoutHomeRow.instance?.let { scout ->
+            scout.refresh()
+            viewModelScope.launch {
+                scout.picks.drop(1).collect { scheduleUpdateCatalogRows() }
+            }
+        }
         val manager = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance ?: return
         viewModelScope.launch {
             var lastActive = manager.active.value

@@ -44,6 +44,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject lateinit var cacheCleaner: CacheCleaner
     @Inject lateinit var contentFilterManager: com.nuvio.tv.core.contentfilter.ContentFilterManager
+    @Inject lateinit var scoutHomeRow: com.nuvio.tv.core.scout.ScoutHomeRow
     @Inject lateinit var kkLiveServer: com.nuvio.tv.livetv.KkLiveServer
     @Inject lateinit var startupSyncService: StartupSyncService
     @Inject lateinit var androidTvChannelSyncService: AndroidTvChannelSyncService
