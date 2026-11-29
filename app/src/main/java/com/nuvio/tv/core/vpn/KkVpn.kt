@@ -9,7 +9,9 @@ import android.util.Log
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
+import com.wireguard.config.InetNetwork
 import com.wireguard.config.Interface
+import com.wireguard.config.Peer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -184,8 +186,40 @@ object KkVpn {
             .includeApplication(packageName)
         i.listenPort.ifPresent { builder.setListenPort(it) }
         i.mtu.ifPresent { builder.setMtu(it) }
-        return Config.Builder().setInterface(builder.build()).addPeers(config.peers).build()
+        val dns = i.dnsServers.filterIsInstance<java.net.Inet4Address>().map { InetNetwork.parse("${it.hostAddress}/32") }
+        return Config.Builder().setInterface(builder.build()).addPeers(config.peers.map { lanOutside(it, dns) }).build()
     }
+
+    /**
+     * IPVanish profiles send everything (0.0.0.0/0) through the tunnel, including replies to the
+     * phone on the home Wi-Fi, so "Add from phone" (and anything else on the home network) would
+     * hang while the VPN is on. Same fix as WireGuard's own "Exclude private IPs": every public
+     * IPv4 range still goes through the VPN, home-network ranges (10/8, 172.16/12, 192.168/16)
+     * don't. The VPN's own DNS servers stay inside the tunnel.
+     */
+    private fun lanOutside(peer: Peer, dns: List<InetNetwork>): Peer {
+        val all = peer.allowedIps
+        if (all.none { it.address.hostAddress == "0.0.0.0" && it.mask == 0 }) return peer
+        val kept = all.filterNot { it.address.hostAddress == "0.0.0.0" && it.mask == 0 }
+        val public = PUBLIC_IPV4.map { InetNetwork.parse(it) }
+        val b = Peer.Builder()
+            .setPublicKey(peer.publicKey)
+            .addAllowedIps(kept + public + dns)
+        peer.endpoint.ifPresent { b.setEndpoint(it) }
+        peer.persistentKeepalive.ifPresent { b.setPersistentKeepalive(it) }
+        peer.preSharedKey.ifPresent { b.setPreSharedKey(it) }
+        return b.build()
+    }
+
+    /** 0.0.0.0/0 minus private ranges (the list WireGuard for Android uses). */
+    private val PUBLIC_IPV4 = listOf(
+        "0.0.0.0/5", "8.0.0.0/7", "11.0.0.0/8", "12.0.0.0/6", "16.0.0.0/4", "32.0.0.0/3",
+        "64.0.0.0/2", "128.0.0.0/3", "160.0.0.0/5", "168.0.0.0/6", "172.0.0.0/12",
+        "172.32.0.0/11", "172.64.0.0/10", "172.128.0.0/9", "173.0.0.0/8", "174.0.0.0/7",
+        "176.0.0.0/4", "192.0.0.0/9", "192.128.0.0/11", "192.160.0.0/13", "192.169.0.0/16",
+        "192.170.0.0/15", "192.172.0.0/14", "192.176.0.0/12", "192.192.0.0/10", "193.0.0.0/8",
+        "194.0.0.0/7", "196.0.0.0/6", "200.0.0.0/5", "208.0.0.0/4"
+    )
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
