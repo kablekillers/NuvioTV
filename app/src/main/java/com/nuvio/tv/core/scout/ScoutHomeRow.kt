@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -31,6 +32,7 @@ import javax.inject.Singleton
  * based on what it watched and rated, as one Home row. Titles watched since the build drop out;
  * the profile's content filters and rating limit apply like any other row.
  */
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @Singleton
 class ScoutHomeRow @Inject constructor(
     private val repository: ScoutPicksRepository,
@@ -42,6 +44,17 @@ class ScoutHomeRow @Inject constructor(
 
     init {
         instance = this
+        // KK fix: build when the profile's history actually arrives (it loads after Home opens, and on
+        // customer TVs it's kept on the device), not just once at start. refreshIfDue is a no-op
+        // when today's picks exist.
+        scope.launch {
+            combine(profileManager.activeProfileId, watchProgress.watchedItems, watchProgress.allProgress) { id, w, p ->
+                Triple(id, w.size, p.size)
+            }
+                .distinctUntilChanged()
+                .debounce(3_000)
+                .collect { refresh() }
+        }
     }
 
     /** Builds the active profile's picks when a day has passed since the last try. */

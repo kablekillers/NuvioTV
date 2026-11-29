@@ -185,6 +185,15 @@ fun AboutSettingsContent(
 
                             KkSendReportRow()
 
+                            // Which build this is (test builds carry the commit), to tell test APKs apart.
+                            SettingsActionRow(
+                                title = "Build",
+                                subtitle = "${com.nuvio.tv.BuildConfig.VERSION_NAME} (${com.nuvio.tv.BuildConfig.VERSION_CODE}) · ${com.nuvio.tv.BuildConfig.BUILD_TYPE} · KE features ${KK_KE_BUILD_TAG}\n" +
+                                    "TMDB key: ${if (com.nuvio.tv.BuildConfig.TMDB_API_KEY.isNotBlank()) "yes" else "MISSING"} · " +
+                                    "Trailer preview: ${if (com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.value) "on" else "off"}, last step: ${com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.lastEvent}",
+                                onClick = {}
+                            )
+
                             PhoneBackupRows()
 
                             SettingsActionRow(
@@ -249,3 +258,6 @@ private fun KkSendReportRow(viewModel: com.nuvio.tv.core.report.KkReportViewMode
         }
     }
 }
+
+/** Bumped with each KE-features test build. */
+private const val KK_KE_BUILD_TAG = "test 3 (trailer preview + Scout fix)"

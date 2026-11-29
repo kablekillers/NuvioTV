@@ -166,7 +166,13 @@ class ScoutPicksRepository @Inject constructor(
             val attempt = ScoutAttempt(at = now, language = language, version = SCOUT_CACHE_VERSION)
             if (!write(store) { it[ATTEMPT_KEY] = json.encodeToString(ScoutAttempt.serializer(), attempt) }) return
             val picks = builder.build(watched, progress, ratings, language, now)
-            if (picks.isEmpty()) return
+            if (picks.isEmpty()) {
+                // KK fix: an empty build (TMDB unreachable, no usable seeds yet) tries again in 15 minutes
+                // instead of waiting a whole day.
+                val retry = attempt.copy(at = now - SCOUT_REFRESH_MS + 15L * 60 * 1000)
+                write(store) { it[ATTEMPT_KEY] = json.encodeToString(ScoutAttempt.serializer(), retry) }
+                return
+            }
             val cache = ScoutCache(builtAt = now, language = language, picks = picks, version = SCOUT_CACHE_VERSION)
             write(store) { it[CACHE_KEY] = json.encodeToString(ScoutCache.serializer(), cache) }
         }

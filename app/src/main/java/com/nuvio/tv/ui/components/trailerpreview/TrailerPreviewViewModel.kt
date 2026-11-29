@@ -35,6 +35,10 @@ object TrailerPreviewSettings {
     @Volatile
     private var loaded = false
 
+    /** The last step a preview reached (shown in Settings › About › Build, for testing). */
+    @Volatile
+    var lastEvent: String = "nothing yet"
+
     fun load(context: Context) {
         if (loaded) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -79,7 +83,9 @@ class TrailerPreviewViewModel @Inject constructor(
     )
 
     private fun logTiming(event: TrailerPreviewEvent) {
-        Log.d(TIMING_TAG, "+${event.sinceArmMs} ms ${trailerPreviewTimingLine(event)}")
+        val line = trailerPreviewTimingLine(event)
+        TrailerPreviewSettings.lastEvent = line
+        Log.d(TIMING_TAG, "+${event.sinceArmMs} ms $line")
     }
 
     private suspend fun resolve(candidate: TrailerPreviewCandidate): TrailerPreviewSource? =
