@@ -10,4 +10,12 @@
     <string name="kk_private_dns_section">Private DNS</string>
     <string name="kk_private_dns_title">DNS lookups</string>
     <string name="kk_private_dns_sub">Look up add-on, stream and app servers with Cloudflare or Google over HTTPS, so an internet provider\'s DNS can\'t block them. Falls back to the normal lookup if the service can\'t be reached, and is skipped while the VPN is on. Press to change.</string>
+
+    <!-- Trailer preview -->
+    <string name="detail_key_back">BACK</string>
+    <string name="detail_hint_close">Close</string>
+    <string name="trailer_preview_key_ok" translatable="false">OK</string>
+    <string name="trailer_preview_hint_details">Details</string>
+    <string name="trailer_preview_key_arrows" translatable="false">◀ ▶</string>
+    <string name="trailer_preview_hint_close_move">Close and move</string>
 </resources>

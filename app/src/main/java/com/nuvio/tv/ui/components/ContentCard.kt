@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.tv.ui.components.trailerpreview.trailerPreviewCard
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -133,6 +134,8 @@ fun ContentCard(
     val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
 
     var isFocused by remember { mutableStateOf(false) }
+    // Nuvio KE port (card trailer preview): focus as the preview sees it, always tracked.
+    var previewFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
     var interactionNonce by remember { mutableIntStateOf(0) }
@@ -313,6 +316,13 @@ fun ContentCard(
             },
             modifier = Modifier
                 .fillMaxWidth()
+                .trailerPreviewCard(
+                    item = item,
+                    focused = previewFocused,
+                    enabled = !focusedPosterBackdropTrailerEnabled,
+                    onOpen = onClick
+                )
+                .onFocusChanged { state -> if (previewFocused != state.isFocused) previewFocused = state.isFocused }
                 .onFocusChanged { state ->
                     val focusedNow = state.isFocused
                     if (needsFocusState) {

@@ -36,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import com.nuvio.tv.ui.components.trailerpreview.trailerPreviewCard
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -1318,6 +1319,14 @@ private fun ModernCarouselCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(cardHeight)
+                // Nuvio KE port: card trailer preview (catalog cards only; not while KK's own
+                // expanded-card trailer is set to play here).
+                .trailerPreviewCard(
+                    item = item.metaPreview,
+                    focused = isFocused,
+                    enabled = item.payload is ModernPayload.Catalog && !playTrailerInExpandedCard,
+                    onOpen = onClick
+                )
                 .focusRequester(focusRequester)
                 .onFocusChanged {
                     isFocused = it.isFocused

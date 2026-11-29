@@ -43,6 +43,10 @@ class TrailerPlayerPool @Inject constructor(
     private val yielded = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
 
+    /** Nuvio KE port (card trailer preview): asks for a quick start; KK's buffers already start at 1 s. */
+    @Volatile
+    var quickStart: Boolean = false
+
     @Volatile
     private var cachedForceNative: Boolean = false
 
