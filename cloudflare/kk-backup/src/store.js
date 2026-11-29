@@ -79,9 +79,16 @@ export async function listDevices(db) {
 
 // ---------- Snapshots ----------
 
-export async function getCurrent(db, email) {
+// Only the start of a copy is needed to tell where it came from (see originOf), so most
+// callers skip loading the whole Profile 1 setup. Parsing that on every request is what
+// pushed the Worker past Cloudflare's CPU limit (Error 1102).
+const PAYLOAD_HEAD_CHARS = 200;
+
+/** The copy in use. Pass { withPayload: true } only when the full Profile 1 setup is needed. */
+export async function getCurrent(db, email, { withPayload = false } = {}) {
+  const payloadColumn = withPayload ? "s.payload" : `substr(s.payload, 1, ${PAYLOAD_HEAD_CHARS}) AS payload_head`;
   return db.prepare(
-    `SELECT c.snapshot_id, c.updated_at, c.last_checked_at, c.locked, s.payload, s.summary, s.created_at, s.sha256
+    `SELECT c.snapshot_id, c.updated_at, c.last_checked_at, c.locked, ${payloadColumn}, s.summary, s.created_at, s.sha256
        FROM current_snapshot c JOIN snapshots s ON s.id = c.snapshot_id WHERE c.account_email = ?`
   ).bind(email).first();
 }
@@ -93,7 +100,15 @@ export async function getCurrent(db, email) {
  */
 export const originOf = (current) => {
   if (!current) return null;
-  try { return JSON.parse(current.payload).origin || "nuvio"; } catch { return "nuvio"; }
+  // Copies are written as {"schema":"kk-backup-v1","origin":"...", ...}, so the origin sits
+  // in the first few characters: read it there instead of parsing the whole setup.
+  const head = current.payload_head ?? (typeof current.payload === "string" ? current.payload.slice(0, PAYLOAD_HEAD_CHARS) : "");
+  const match = /^\{"schema":"[^"]*","origin":"([a-z]+)"/.exec(head);
+  if (match) return match[1];
+  if (typeof current.payload === "string") {
+    try { return JSON.parse(current.payload).origin || "nuvio"; } catch { return "nuvio"; }
+  }
+  return "nuvio";
 };
 
 /**
