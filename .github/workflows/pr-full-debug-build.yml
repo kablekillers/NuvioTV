@@ -54,6 +54,21 @@ jobs:
             touch local.dev.properties
           fi
 
+      - name: Add TMDB key
+        # Picked for you, trailer previews and rating limits look titles up on TMDB. Add a free
+        # TMDB API key (themoviedb.org > Settings > API) as the repo secret TMDB_API_KEY.
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -n "$TMDB_API_KEY" ]; then
+            for file in local.properties local.dev.properties; do
+              printf '\nTMDB_API_KEY=%s\n' "$TMDB_API_KEY" >> "$file"
+            done
+            echo "TMDB key added."
+          else
+            echo "::warning::No TMDB_API_KEY secret: Picked for you, trailer previews and rating limits won't find anything in this build."
+          fi
+
       - name: Configure public Nuvio Cloud client
         run: |
           for file in local.properties local.dev.properties; do
