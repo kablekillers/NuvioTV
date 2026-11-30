@@ -66,6 +66,28 @@ data class CachedInProgressItem(
     val contentLanguage: String? = null
 )
 
+/**
+ * Gson fills objects without Kotlin's null checks, so an entry saved by an
+ * older version (or a half-written file) can carry nulls in fields Kotlin
+ * treats as never-null. Using such an entry crashes the app the moment
+ * Continue Watching loads, so these entries are dropped when read.
+ */
+@Suppress("SENSELESS_COMPARISON", "USELESS_CAST")
+private fun isUsableNextUp(item: CachedNextUpItem): Boolean =
+    !(item.contentId as String?).isNullOrBlank() &&
+        (item.contentType as String?) != null &&
+        (item.name as String?) != null &&
+        (item.videoId as String?) != null &&
+        (item.genres as List<String>?) != null
+
+@Suppress("SENSELESS_COMPARISON", "USELESS_CAST")
+private fun isUsableInProgress(item: CachedInProgressItem): Boolean =
+    !(item.contentId as String?).isNullOrBlank() &&
+        (item.contentType as String?) != null &&
+        (item.name as String?) != null &&
+        (item.videoId as String?) != null &&
+        (item.genres as List<String>?) != null
+
 @Singleton
 class ContinueWatchingEnrichmentCache @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -105,8 +127,14 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
             try {
                 val file = nextUpFile()
                 if (!file.exists()) return@withContext emptyList()
-                gson.fromJson(file.readText(), object : TypeToken<List<CachedNextUpItem>>() {}.type)
+                val raw: List<CachedNextUpItem?> = gson.fromJson(file.readText(), object : TypeToken<List<CachedNextUpItem?>>() {}.type)
                     ?: emptyList()
+                val usable = raw.filterNotNull().filter(::isUsableNextUp)
+                if (usable.size != raw.size) {
+                    Log.w(TAG, "Dropped ${raw.size - usable.size} broken saved Continue Watching entries")
+                    runCatching { atomicWrite(file, gson.toJson(usable)) }
+                }
+                usable
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read next-up cache: ${e.message}")
                 emptyList()
@@ -151,8 +179,14 @@ class ContinueWatchingEnrichmentCache @Inject constructor(
             try {
                 val file = inProgressFile()
                 if (!file.exists()) return@withContext emptyList()
-                gson.fromJson(file.readText(), object : TypeToken<List<CachedInProgressItem>>() {}.type)
+                val raw: List<CachedInProgressItem?> = gson.fromJson(file.readText(), object : TypeToken<List<CachedInProgressItem?>>() {}.type)
                     ?: emptyList()
+                val usable = raw.filterNotNull().filter(::isUsableInProgress)
+                if (usable.size != raw.size) {
+                    Log.w(TAG, "Dropped ${raw.size - usable.size} broken saved Continue Watching entries")
+                    runCatching { atomicWrite(file, gson.toJson(usable)) }
+                }
+                usable
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to read in-progress cache: ${e.message}")
                 emptyList()

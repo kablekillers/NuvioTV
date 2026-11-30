@@ -710,7 +710,13 @@ class HomeViewModel @Inject constructor(
 
     private fun loadContinueWatching() {
         // Immediately restore last known CW from disk cache for instant display.
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        // This is only a head start; if the saved copy is broken in any way,
+        // skip it (the live Continue Watching load still runs) rather than
+        // closing the app.
+        val cacheRestoreGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            android.util.Log.w("HomeViewModel", "Skipped saved Continue Watching: ${e.message}")
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + cacheRestoreGuard) {
             val cachedInProgress = runCatching { cwEnrichmentCache.getInProgressSnapshot() }.getOrDefault(emptyList())
             val cachedNextUp = runCatching { cwEnrichmentCache.getNextUpSnapshot() }.getOrDefault(emptyList())
             if (cachedInProgress.isEmpty() && cachedNextUp.isEmpty()) return@launch
