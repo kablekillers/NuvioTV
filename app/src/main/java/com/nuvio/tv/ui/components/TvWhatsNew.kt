@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.17" to listOf(
+            "Fixed: the app closing a few seconds after opening on some TVs after the 1.1.16 update. Your Continue Watching stays put.",
+        ),
         "1.1.16" to listOf(
             "Live TV: a fuller classic cable lineup (about 150 channels), with free links tried first and your add-ons as backup.",
             "Live TV guide fixed: each channel now shows its own listings.",
