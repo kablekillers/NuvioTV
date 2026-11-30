@@ -36,6 +36,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.nuvio.tv.ui.components.trailerpreview.trailerPreviewCard
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -339,7 +341,11 @@ private fun ModernCatalogRowItem(
     }
 
     val isSidebarExpanded = LocalSidebarExpanded.current
+    // With the KE trailer preview on, it owns trailers on cards (the old expanded-card trailer
+    // would cancel it and restart its wait).
+    val trailerPreviewOn by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.collectAsState()
     val playTrailerInExpandedCard =
+        !trailerPreviewOn &&
         effectiveAutoplayEnabled &&
             !isSidebarExpanded &&
             isCardFocused &&
@@ -1318,6 +1324,14 @@ private fun ModernCarouselCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(cardHeight)
+                // Nuvio KE port: card trailer preview (catalog cards only; not while KK's own
+                // expanded-card trailer is set to play here).
+                .trailerPreviewCard(
+                    item = item.metaPreview,
+                    focused = isFocused,
+                    enabled = item.payload is ModernPayload.Catalog,
+                    onOpen = onClick
+                )
                 .focusRequester(focusRequester)
                 .onFocusChanged {
                     isFocused = it.isFocused

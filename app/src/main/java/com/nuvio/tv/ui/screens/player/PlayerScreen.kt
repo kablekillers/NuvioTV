@@ -613,6 +613,9 @@ fun PlayerScreen(
         onDispose { PlayerWindowBackdrop.releaseTransparent() }
     }
 
+    // Hold Down = subtitles on/off (see PlayerMuteSubtitles.kt).
+    var downHoldArmed by remember { mutableStateOf(false) }
+    var downHoldFired by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -813,6 +816,15 @@ fun PlayerScreen(
                                 return@onKeyEvent true
                             }
                         }
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            // Hold Down = subtitles on/off; a quick press still shows the controls.
+                            if (downHoldArmed) {
+                                downHoldArmed = false
+                                if (!downHoldFired) viewModel.onEvent(PlayerEvent.OnToggleControls)
+                                downHoldFired = false
+                                return@onKeyEvent true
+                            }
+                        }
                     }
                     return@onKeyEvent false
                 }
@@ -892,8 +904,16 @@ fun PlayerScreen(
                                 true
                             }
                         KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (!uiState.showControls) {
-                                viewModel.onEvent(PlayerEvent.OnToggleControls)
+                            if (!uiState.showControls || downHoldArmed) {
+                                // Decided on release (quick press) or after ~half a second held.
+                                val repeat = keyEvent.nativeKeyEvent.repeatCount
+                                if (repeat == 0) {
+                                    downHoldArmed = true
+                                    downHoldFired = false
+                                } else if (downHoldArmed && !downHoldFired && repeat >= 2) {
+                                    downHoldFired = true
+                                    viewModel.toggleSubtitlesByHold()
+                                }
                                 true
                             } else {
                                 // Let focus system handle navigation when controls are visible

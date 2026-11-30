@@ -168,7 +168,23 @@ internal fun mergeComingUp(
  * two cards with the same key, which a profile's saved Continue Watching could contain.
  */
 internal fun List<ContinueWatchingItem>.uniqueCards(): List<ContinueWatchingItem> {
-    if (size < 2) return this
-    val unique = distinctBy { continueWatchingItemKey(it) }
-    return if (unique.size == size) this else unique
+    val filtered = contentFiltered()
+    if (filtered.size < 2) return filtered
+    val unique = filtered.distinctBy { continueWatchingItemKey(it) }
+    return if (unique.size == filtered.size) filtered else unique
+}
+
+/** Nuvio KE port: the active profile's content filter / rating limit on Continue Watching. */
+internal fun List<ContinueWatchingItem>.contentFiltered(): List<ContinueWatchingItem> {
+    val manager = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance ?: return this
+    if (manager.active.value == null || isEmpty()) return this
+    val kept = filter { item ->
+        when (item) {
+            is ContinueWatchingItem.InProgress ->
+                manager.allowsWatched(item.progress.contentId, item.progress.contentType, item.progress.name, item.genres)
+            is ContinueWatchingItem.NextUp ->
+                manager.allowsWatched(item.info.contentId, item.info.contentType, item.info.name)
+        }
+    }
+    return if (kept.size == size) this else kept
 }

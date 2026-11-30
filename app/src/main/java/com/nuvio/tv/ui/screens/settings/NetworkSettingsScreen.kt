@@ -598,6 +598,26 @@ fun AdvancedSettingsContent(
             }
         }
 
+        item(key = "private_dns") {
+            var dnsChoice by remember { mutableStateOf(com.nuvio.tv.livetv.data.ForkDns.choice) }
+            SettingsGroupCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = stringResource(R.string.kk_private_dns_section)
+            ) {
+                SettingsActionRow(
+                    title = stringResource(R.string.kk_private_dns_title),
+                    subtitle = stringResource(R.string.kk_private_dns_sub),
+                    value = com.nuvio.tv.livetv.data.ForkDns.label(dnsChoice),
+                    onClick = {
+                        val all = com.nuvio.tv.livetv.data.DnsChoice.entries
+                        val next = all[(dnsChoice.ordinal + 1) % all.size]
+                        com.nuvio.tv.livetv.data.ForkDns.set(context, next)
+                        dnsChoice = next
+                    }
+                )
+            }
+        }
+
         item(key = "network_tests") {
             SettingsGroupCard(
                 modifier = Modifier.fillMaxWidth(),

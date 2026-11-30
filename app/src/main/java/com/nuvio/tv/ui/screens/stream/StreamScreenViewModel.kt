@@ -417,10 +417,23 @@ class StreamScreenViewModel @Inject constructor(
             }
 
             if (!autoPlayHandledForSession && playerSettings.streamReuseLastLinkEnabled) {
-                val cached = streamLinkCacheDataStore.getValid(
+                val cachedRaw = streamLinkCacheDataStore.getValid(
                     contentKey = streamCacheKey,
                     maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
                 )
+                // Nuvio KE port: a remembered link can die inside the reuse window (expired debrid
+                // or add-on link). A positively-dead check drops it and falls through to fresh sources
+                // instead of opening the player into an error.
+                val cached = if (cachedRaw != null && cachedRaw.url.isNotBlank() &&
+                    !kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.nuvio.tv.core.links.LinkAliveCheck.isAlive(cachedRaw.url, cachedRaw.headers)
+                    }
+                ) {
+                    streamLinkCacheDataStore.evict(streamCacheKey)
+                    null
+                } else {
+                    cachedRaw
+                }
                 if (cached != null) {
                     autoPlayHandledForSession = true
                     resolvedAutoPlayTarget = true

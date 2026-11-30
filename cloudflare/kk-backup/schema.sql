@@ -96,3 +96,19 @@ CREATE TABLE IF NOT EXISTS vpn_configs (
   assigned_at INTEGER,
   delivered_at INTEGER
 );
+
+-- Diagnostic reports a TV or phone sent from Settings > About ("Send a report"). The customer
+-- reads out the code (KK-XXXXXX); the owner opens it on /admin. Kept 30 days.
+CREATE TABLE IF NOT EXISTS reports (
+  code TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  account_email TEXT,
+  device_name TEXT,
+  model TEXT,
+  platform TEXT,
+  app_version TEXT,
+  kind TEXT,
+  created_at INTEGER NOT NULL,
+  text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);

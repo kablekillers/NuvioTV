@@ -134,6 +134,12 @@ class StreamLinkCacheDataStore @Inject constructor(
         return parsed
     }
 
+    /** Nuvio KE port: drops a remembered link that a check found dead. */
+    suspend fun evict(contentKey: String) {
+        val key = cachePrefKey(contentKey)
+        store().edit { mutablePrefs -> mutablePrefs.remove(key) }
+    }
+
     private fun cachePrefKey(contentKey: String): Preferences.Key<String> {
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(contentKey.toByteArray(Charsets.UTF_8))

@@ -30,7 +30,9 @@ class TrailerService(
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
     private val clock: Clock = Clock.systemUTC(),
-    private val appContext: android.content.Context? = null
+    private val appContext: android.content.Context? = null,
+    /** Nuvio KE port: IMDb's own trailer, tried before YouTube (which keeps blocking extraction). */
+    private val imdbTrailerResolver: ImdbTrailerResolver? = null
 ) {
     @Inject
     constructor(
@@ -39,7 +41,8 @@ class TrailerService(
         inAppYouTubeExtractor: InAppYouTubeExtractor,
         tmdbSettingsDataStore: TmdbSettingsDataStore,
         tmdbService: TmdbService,
-        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+        imdbTrailerResolver: ImdbTrailerResolver
     ) : this(
         trailerApi = trailerApi,
         tmdbApi = tmdbApi,
@@ -47,7 +50,8 @@ class TrailerService(
         tmdbSettingsDataStore = tmdbSettingsDataStore,
         tmdbService = tmdbService,
         clock = Clock.systemUTC(),
-        appContext = context.applicationContext
+        appContext = context.applicationContext,
+        imdbTrailerResolver = imdbTrailerResolver
     )
 
     /**
@@ -107,6 +111,23 @@ class TrailerService(
 
         try {
             Log.d(TAG, "Searching trailer: title=$title, year=$year, tmdbId=$tmdbId, type=$type")
+
+            // Nuvio KE port: IMDb first. It plays the trailer IMDb features on the title page as a plain
+            // mp4 (720p-1080p), so it works when YouTube blocks the TV. Null falls through to YouTube.
+            imdbTrailerResolver?.let { resolver ->
+                val imdbId = tmdbId?.toIntOrNull()?.let { id ->
+                    runCatching { tmdbService.tmdbToImdb(id, if (type == "series" || type == "tv") "tv" else "movie") }
+                        .getOrNull()
+                }
+                if (imdbId != null) {
+                    val imdbSource = resolver.resolve(imdbId)
+                    if (imdbSource != null) {
+                        cache[cacheKey] = imdbSource
+                        return@withContext imdbSource
+                    }
+                    Log.d(TAG, "No IMDb trailer for $imdbId; trying YouTube")
+                }
+            }
 
             // TMDB-first path. Gated on `useTrailers` above so the
             // user's toggle in TMDB enrichment settings is honored.

@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InstallMobile
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.filled.ChildCare
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
@@ -168,6 +169,7 @@ private fun settingsSectionSpec(category: SettingsCategory): SettingsSectionSpec
     SettingsCategory.ADVANCED -> SettingsSectionSpec(category, stringResource(R.string.settings_advanced), Icons.Default.Build, destination = SettingsSectionDestination.Inline)
     SettingsCategory.APPS -> SettingsSectionSpec(category, stringResource(R.string.install_apps_title), Icons.Default.InstallMobile, destination = SettingsSectionDestination.Inline)
     SettingsCategory.VPN -> SettingsSectionSpec(category, "VPN", Icons.Default.VpnKey, destination = SettingsSectionDestination.Inline)
+    SettingsCategory.CONTENT_FILTERS -> SettingsSectionSpec(category, "Content filters", Icons.Default.ChildCare, destination = SettingsSectionDestination.Inline)
     SettingsCategory.ABOUT -> SettingsSectionSpec(category, stringResource(R.string.about_title), Icons.Default.Info, destination = SettingsSectionDestination.Inline)
     SettingsCategory.DEBUG -> SettingsSectionSpec(category, stringResource(R.string.settings_debug), Icons.Default.BugReport, destination = SettingsSectionDestination.Inline)
     SettingsCategory.EXPERIENCE -> SettingsSectionSpec(category, stringResource(R.string.settings_experience), Icons.Default.Tune, destination = SettingsSectionDestination.Inline)
@@ -244,6 +246,7 @@ fun SettingsScreen(
             SettingsCategory.ABOUT to FocusRequester(),
             SettingsCategory.APPS to FocusRequester(),
             SettingsCategory.VPN to FocusRequester(),
+            SettingsCategory.CONTENT_FILTERS to FocusRequester(),
             SettingsCategory.ACCOUNT to FocusRequester()
         )
     }
@@ -967,6 +970,9 @@ private fun SettingsDetailPane(
         )
         SettingsCategory.VPN -> VpnSettingsContent(
             initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.VPN] else null
+        )
+        SettingsCategory.CONTENT_FILTERS -> ContentFilterSettingsContent(
+            initialFocusRequester = if (allowDetailAutofocus) contentFocusRequesters[SettingsCategory.CONTENT_FILTERS] else null
         )
         SettingsCategory.DEBUG -> DebugSettingsContent()
     }

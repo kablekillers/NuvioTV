@@ -1245,46 +1245,59 @@ open class MainActivity : ComponentActivity() {
                             hasSelectedProfileThisSession = false
                         }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            if (modernSidebarEnabled) {
-                                ModernSidebarScaffold(
-                                    longPressBackHeld = longPressBackHeld,
-                                    navController = navController,
-                                    startDestination = startDestination,
-                                    currentRoute = currentRoute,
-                                    rootRoutes = rootRoutes,
-                                    drawerItems = drawerItems,
-                                    selectedDrawerRoute = selectedDrawerRoute,
-                                    selectedDrawerItem = selectedDrawerItem,
-                                    sidebarCollapsed = sidebarCollapsed,
-                                    modernSidebarBlurEnabled = modernSidebarBlurEnabled,
-                                    hideBuiltInHeaders = hideBuiltInHeadersForFloatingPill,
-                                    activeProfileName = activeProfile?.name ?: "",
-                                    activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
-                                    activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
-                                    showProfileSelector = profiles.size > 1,
-                                    onSwitchProfile = handleSwitchProfile,
-                                    onNavigate = { optimisticRoute = it },
-                                    onExitApp = handleExitApp
-                                )
-                            } else {
-                                LegacySidebarScaffold(
-                                    longPressBackHeld = longPressBackHeld,
-                                    navController = navController,
-                                    startDestination = startDestination,
-                                    currentRoute = currentRoute,
-                                    rootRoutes = rootRoutes,
-                                    drawerItems = drawerItems,
-                                    selectedDrawerRoute = selectedDrawerRoute,
-                                    sidebarCollapsed = sidebarCollapsed,
-                                    hideBuiltInHeaders = false,
-                                    activeProfileName = activeProfile?.name ?: "",
-                                    activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
-                                    activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
-                                    showProfileSelector = profiles.size > 1,
-                                    onSwitchProfile = handleSwitchProfile,
-                                    onNavigate = { optimisticRoute = it },
-                                    onExitApp = handleExitApp
-                                )
+                            // Nuvio KE port: card trailer preview (a focused poster plays its trailer, then grows
+                            // into a panel). Previews on Home, Search, Discover, Library and See all.
+                            val trailerPreviewRoute = currentRoute == Screen.Home.route ||
+                                currentRoute == Screen.Search.route ||
+                                currentRoute?.startsWith(Screen.Discover.route) == true ||
+                                currentRoute == Screen.Library.route ||
+                                currentRoute?.startsWith("catalog_see_all") == true
+                            com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewHost(currentRoute = currentRoute) {
+                                androidx.compose.runtime.CompositionLocalProvider(
+                                    com.nuvio.tv.ui.components.trailerpreview.LocalTrailerPreviewEnabled provides trailerPreviewRoute
+                                ) {
+                                    if (modernSidebarEnabled) {
+                                        ModernSidebarScaffold(
+                                            longPressBackHeld = longPressBackHeld,
+                                            navController = navController,
+                                            startDestination = startDestination,
+                                            currentRoute = currentRoute,
+                                            rootRoutes = rootRoutes,
+                                            drawerItems = drawerItems,
+                                            selectedDrawerRoute = selectedDrawerRoute,
+                                            selectedDrawerItem = selectedDrawerItem,
+                                            sidebarCollapsed = sidebarCollapsed,
+                                            modernSidebarBlurEnabled = modernSidebarBlurEnabled,
+                                            hideBuiltInHeaders = hideBuiltInHeadersForFloatingPill,
+                                            activeProfileName = activeProfile?.name ?: "",
+                                            activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
+                                            activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                                            showProfileSelector = profiles.size > 1,
+                                            onSwitchProfile = handleSwitchProfile,
+                                            onNavigate = { optimisticRoute = it },
+                                            onExitApp = handleExitApp
+                                        )
+                                    } else {
+                                        LegacySidebarScaffold(
+                                            longPressBackHeld = longPressBackHeld,
+                                            navController = navController,
+                                            startDestination = startDestination,
+                                            currentRoute = currentRoute,
+                                            rootRoutes = rootRoutes,
+                                            drawerItems = drawerItems,
+                                            selectedDrawerRoute = selectedDrawerRoute,
+                                            sidebarCollapsed = sidebarCollapsed,
+                                            hideBuiltInHeaders = false,
+                                            activeProfileName = activeProfile?.name ?: "",
+                                            activeProfileColorHex = activeProfile?.avatarColorHex ?: "#1E88E5",
+                                            activeProfileAvatarImageUrl = activeProfileAvatarImageUrl,
+                                            showProfileSelector = profiles.size > 1,
+                                            onSwitchProfile = handleSwitchProfile,
+                                            onNavigate = { optimisticRoute = it },
+                                            onExitApp = handleExitApp
+                                        )
+                                    }
+                                }
                             }
 
                             val autoNextOverlay by externalPlaybackTracker.autoNextOverlay.collectAsState()

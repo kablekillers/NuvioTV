@@ -6,6 +6,7 @@ import {
 } from "./store.js";
 import { allowedAccounts, hmacHex, isDeviceId, normalizeEmail, now, safeEqual } from "./util.js";
 import { addConfigs, deleteConfig, listConfigs, parseConfigs, releaseConfig, releaseDeviceConfig } from "./vpn.js";
+import { deleteReport, getReport, isReportCode, listReports } from "./reports.js";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
@@ -131,8 +132,29 @@ async function renderDashboard(env) {
     }
     html += `</div>`;
   }
+  html += await renderReports(env, csrf);
   html += await renderVpn(env, csrf);
   return page(html);
+}
+
+async function renderReports(env, csrf) {
+  const reports = await listReports(env.DB);
+  let html = `<h2>Reports</h2><div class="card">
+    <p class="muted" style="font-size:13px;margin:0 0 8px">Customers send these from Settings › About › Send a report, and read you the code.</p>
+    <form method="get" action="/admin/report"><input name="code" placeholder="KK-XXXXXX" style="background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px;font:inherit"> <button>Open</button></form>`;
+  if (!reports.length) {
+    html += `<p class="muted">None yet.</p></div>`;
+    return html;
+  }
+  html += `<table><thead><tr><th>Code</th><th>Device</th><th>Sent</th><th></th></tr></thead><tbody>`;
+  for (const r of reports) {
+    html += `<tr><td><a class="btn" href="/admin/report?code=${encodeURIComponent(r.code)}">${escapeHtml(r.code)}</a><br><span class="muted" style="font-size:12px">${escapeHtml(r.kind || "report")} · ${Math.round((r.size || 0) / 1024)} KB</span></td>
+      <td>${escapeHtml(r.device_name || r.model || "Unnamed device")}<br><span class="muted" style="font-size:12px">${escapeHtml(r.account_email || "")} · ${escapeHtml(r.platform === "tv" ? "TV" : r.platform === "mobile" ? "Mobile" : r.platform || "")} ${escapeHtml(r.app_version || "")}</span></td>
+      <td title="${iso(r.created_at)}">${ago(r.created_at)}</td>
+      <td>${actionForm(csrf, { action: "report-delete", code: r.code }, "Delete", true)}</td></tr>`;
+  }
+  html += `</tbody></table></div>`;
+  return html;
 }
 
 async function renderVpn(env, csrf) {
@@ -202,6 +224,8 @@ async function handleAction(request, env, url) {
     if (action === "block") await releaseDeviceConfig(env.DB, deviceId);
   } else if (action === "vpn-release" && Number.isInteger(configId)) {
     await releaseConfig(env.DB, configId);
+  } else if (action === "report-delete" && isReportCode(String(form.get("code") || ""))) {
+    await deleteReport(env.DB, String(form.get("code")));
   } else if (action === "vpn-delete" && Number.isInteger(configId)) {
     await deleteConfig(env.DB, configId);
   } else if ((action === "lock" || action === "unlock") && accountOk) {
@@ -223,6 +247,16 @@ export async function handleAdmin(request, env, url) {
   if (request.method === "GET" && url.pathname === "/admin") return renderDashboard(env);
   if (request.method === "POST" && url.pathname === "/admin/action") return handleAction(request, env, url);
   if (request.method === "POST" && url.pathname === "/admin/vpn-upload") return handleVpnUpload(request, env, url);
+  if (request.method === "GET" && url.pathname === "/admin/report") {
+    const code = String(url.searchParams.get("code") || "").trim().toUpperCase();
+    const report = await getReport(env.DB, code.startsWith("KK-") ? code : `KK-${code}`);
+    if (!report) return page(`<h1>Kable Killers <span>backup</span></h1><div class="card"><p>No report with that code (they're kept 30 days).</p><a class="btn" href="/admin">Back</a></div>`);
+    return page(`<h1>Report <span>${escapeHtml(report.code)}</span></h1>
+      <div class="card"><div class="row"><div>${escapeHtml(report.device_name || report.model || "Unnamed device")} · ${escapeHtml(report.model || "")}<br>
+      <span class="muted">${escapeHtml(report.account_email || "")} · ${escapeHtml(report.platform || "")} ${escapeHtml(report.app_version || "")} · sent ${ago(report.created_at)} (${iso(report.created_at)})</span></div>
+      <a class="btn" href="/admin">Back</a></div></div>
+      <div class="card"><textarea readonly style="min-height:70vh">${escapeHtml(report.text)}</textarea></div>`);
+  }
   if (request.method === "GET" && url.pathname === "/admin/snapshot") {
     const email = normalizeEmail(url.searchParams.get("account"));
     const snapshot = allowedAccounts(env).includes(email)

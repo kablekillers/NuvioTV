@@ -116,7 +116,9 @@ object StreamAutoPlaySelector {
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
+            // Nuvio KE port: skip streams this TV can't decode in hardware unless nothing else plays.
+            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
+                ?: candidateStreams.firstOrNull { isPlayable(it) }
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
  
@@ -162,7 +164,8 @@ object StreamAutoPlaySelector {
                 }
 
                 if (matchingStreams.isEmpty()) return null
-                matchingStreams.firstOrNull { isPlayable(it) }
+                matchingStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
+                    ?: matchingStreams.firstOrNull { isPlayable(it) }
             }
 
         }

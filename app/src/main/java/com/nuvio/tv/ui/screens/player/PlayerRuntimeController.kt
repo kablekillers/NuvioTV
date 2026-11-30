@@ -275,6 +275,7 @@ class PlayerRuntimeController(
             }
         }
         mediaSourceFactory.logVodCacheStats()
+        stopMuteSubtitleWatch()
         releaseProcessWideReferences()
         mediaSourceFactory.evictCachedSession()
         releasePlayer()
@@ -553,6 +554,14 @@ class PlayerRuntimeController(
     internal var nextEpisodeThresholdPercentSetting: Float = 98f
     internal var nextEpisodeThresholdMinutesBeforeEndSetting: Float = 2f
     internal var stillWatchingEnabledSetting: Boolean = false
+    /** Nuvio KE port (Rewind on resume). */
+    internal var resumeRewindSecondsSetting: Int = PlayerSettings.DEFAULT_RESUME_REWIND_SECONDS
+    internal var userPauseStartedAtMs: Long? = null
+    /** Subtitles when muted: the volume watcher, and whether it switched the current subtitles on. */
+    internal var muteSubtitleReceiver: android.content.BroadcastReceiver? = null
+    internal var subtitlesTurnedOnForMute: Boolean = false
+    internal var subtitlesWhenMutedSetting: Boolean = true
+    internal var userPausePositionMs: Long = 0L
     internal var stillWatchingEpisodeThresholdSetting: Int =
         PlayerSettings.DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
     internal var mpvHi10pGnextSoftwareFallbackEnabledSetting: Boolean = false
@@ -768,6 +777,7 @@ class PlayerRuntimeController(
     }
 
     fun onCleared() {
+        stopMuteSubtitleWatch()
         stopServerPlayback()
         releasePlayer()
         stopTorrentStream()

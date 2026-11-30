@@ -399,6 +399,37 @@ class KableKillersBackupService @Inject constructor(
         if (error != null) Log.w(TAG, "VPN config from the pool wasn't usable: $error")
     }
 
+    /**
+     * Nuvio KE port (report codes): sends a scrubbed diagnostic report to the Kable Killers backup
+     * Worker and returns the short code (KK-XXXXXX) the customer reads to the owner.
+     */
+    suspend fun sendReport(text: String, kind: String): Result<String> = runCatching {
+        val api = client ?: error("Reports aren't set up in this build.")
+        val key = store.deviceKey() ?: error("This TV hasn't checked in with Kable Killers yet. Open the app while signed in, then try again.")
+        val response = try {
+            api.post(
+                "/v1/report",
+                buildJsonObject {
+                    put("text", text)
+                    put("kind", kind)
+                    put("app_version", BuildConfig.VERSION_NAME)
+                },
+                bearer = key,
+                deviceId = store.deviceId
+            )
+        } catch (e: KableKillersBackupHttpException) {
+            error(
+                when (e.status) {
+                    404 -> "Kable Killers isn't taking reports yet. Send a photo of the crash report instead."
+                    429 -> "Too many reports from this TV today. Try again tomorrow."
+                    401 -> "This TV isn't recognized by Kable Killers. Sign in again, then try."
+                    else -> e.message ?: "The report didn't go through."
+                }
+            )
+        }
+        response.string("code") ?: error("No code came back.")
+    }
+
     suspend fun ping() {
         val api = client ?: return
         val key = store.deviceKey() ?: return
