@@ -23,3 +23,4 @@ enabled = true
 # Secrets (set by the deploy workflow, never committed):
 #   ADMIN_PASSWORD                  - owner page password
 #   RESTORE_PIN                      - PIN for setting up a new device while Nuvio is down
+#   RESEND_API_KEY                   - Resend sending-only key; emails reports to the owner

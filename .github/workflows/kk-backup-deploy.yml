@@ -6,6 +6,7 @@ name: Kable Killers Backup - Deploy to Cloudflare
 #   CLOUDFLARE_ACCOUNT_ID     Cloudflare account ID (dashboard sidebar > Account details)
 #   KK_BACKUP_ADMIN_PASSWORD  password for the owner page (/admin), 8+ characters
 #   KK_BACKUP_RESTORE_PIN     PIN for setting up a new device while Nuvio is down, 6+ digits
+#   KK_BACKUP_RESEND_API_KEY  Resend sending-only key, so problem/crash reports are emailed (optional)
 # This repository is public: nothing secret is ever printed.
 
 on:
@@ -36,6 +37,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       ADMIN_PASSWORD: ${{ secrets.KK_BACKUP_ADMIN_PASSWORD }}
       RESTORE_PIN: ${{ secrets.KK_BACKUP_RESTORE_PIN }}
+      RESEND_API_KEY: ${{ secrets.KK_BACKUP_RESEND_API_KEY }}
       WRANGLER: npx --yes wrangler@4
       DB_NAME: kable-killers-backup
     steps:
@@ -90,7 +92,7 @@ jobs:
           URL="$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.log | head -1)"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
-      - name: Set owner password and restore PIN
+      - name: Set owner password, restore PIN and email key
         if: steps.secrets.outputs.ready == 'true'
         run: |
           set -euo pipefail
@@ -99,9 +101,11 @@ jobs:
             const out = {};
             if ((process.env.ADMIN_PASSWORD || "").length >= 8) out.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
             if (/^\d{6,}$/.test(process.env.RESTORE_PIN || "")) out.RESTORE_PIN = process.env.RESTORE_PIN;
+            if (/^re_\S{8,}$/.test(process.env.RESEND_API_KEY || "")) out.RESEND_API_KEY = process.env.RESEND_API_KEY;
             require("fs").writeFileSync("secrets.json", JSON.stringify(out));
             if (!out.ADMIN_PASSWORD) console.log("::warning::KK_BACKUP_ADMIN_PASSWORD missing or shorter than 8 characters: owner page stays off.");
             if (!out.RESTORE_PIN) console.log("::warning::KK_BACKUP_RESTORE_PIN missing or not 6+ digits: restore-PIN sign-in stays off.");
+            if (!out.RESEND_API_KEY) console.log("::warning::KK_BACKUP_RESEND_API_KEY missing: reports are saved but not emailed.");
           '
           if [ "$(cat secrets.json)" != "{}" ]; then $WRANGLER secret bulk secrets.json; fi
           rm -f secrets.json
