@@ -75,6 +75,13 @@ fun NuvioNavHost(
     com.nuvio.tv.livetv.reminders.LiveTvReminderHost(navController)
     // Live TV: "Loading channels…" while playlists download.
     com.nuvio.tv.livetv.ui.LiveTvLoadingHost(navController)
+    // Live TV's Sports page: a game's add-on links open in the Sports Hub.
+    androidx.compose.runtime.DisposableEffect(navController) {
+        com.nuvio.tv.ui.screens.sports.SportsHubLaunch.navigate = {
+            navController.navigate(Screen.SportsHub.route) { launchSingleTop = true }
+        }
+        onDispose { com.nuvio.tv.ui.screens.sports.SportsHubLaunch.navigate = null }
+    }
 }
 
 @Composable
@@ -212,6 +219,7 @@ private fun PlaybackNavHost(
                 },
                 onOpenSettings = { navController.navigate(Screen.LiveTvSettings.route) },
                 onOpenRecordings = { navController.navigate(Screen.Recordings.route) { launchSingleTop = true } },
+                onOpenSports = { navController.navigate(Screen.LiveSports.route) { launchSingleTop = true } },
                 onOpenMultiview = { navController.navigate(Screen.LiveTvMultiview.route) { launchSingleTop = true } },
                 onOpenSportsMultiview = { panes, channelKey ->
                     com.nuvio.tv.livetv.sports.SportsWatchLaunch.request(panes, channelKey)
@@ -223,6 +231,35 @@ private fun PlaybackNavHost(
                 onReturnTo = { route ->
                     if (!navController.popBackStack(route, inclusive = false)) {
                         navController.navigate(route) { launchSingleTop = true }
+                    }
+                }
+            )
+        }
+        composable(Screen.LiveSports.route) {
+            // Live TV's Sports page (from Nuvio One, as on Kable Killers Mobile).
+            com.nuvio.tv.livetv.sports.SportsScreen(
+                onOpenLive = { com.nuvio.tv.livetv.sports.openLiveTvFullscreen(navController) },
+                onPlayHighlight = { playback ->
+                    navController.navigate(
+                        Screen.Player.createRoute(
+                            streamUrl = playback.streamUrl,
+                            title = playback.title,
+                            contentId = playback.contentId,
+                            contentType = playback.contentType,
+                            addonName = playback.addonName,
+                            poster = playback.poster,
+                            videoId = playback.videoId,
+                            startFromBeginning = playback.startFromBeginning
+                        )
+                    )
+                },
+                onOpenMultiview = { channelKey ->
+                    com.nuvio.tv.livetv.sports.SportsWatchLaunch.request(2, channelKey)
+                    navController.navigate(Screen.SportsMultiview.route) { launchSingleTop = true }
+                },
+                onReturnTo = { route ->
+                    if (!navController.popBackStack(route, inclusive = false)) {
+                        runCatching { navController.navigate(route) { launchSingleTop = true } }
                     }
                 }
             )

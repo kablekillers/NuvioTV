@@ -224,6 +224,40 @@ internal fun GuideGearButton(modifier: Modifier = Modifier, onOpen: () -> Unit, 
     }
 }
 
+/** Live TV's Sports page (scores, schedules, which channels show each game), beside Multiview. */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+internal fun GuideSportsButton(modifier: Modifier = Modifier, onOpen: () -> Unit, onDown: () -> Unit) {
+    var focused by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val cell = liveCellColors(focused, Color.White.copy(alpha = 0.10f))
+    val shape = RoundedCornerShape(10.dp)
+    val tint = focusedTextColor(focused)
+    Box(
+        modifier.size(34.dp).clip(shape).background(cell.background)
+            .border(if (focused) 2.dp else 1.dp, if (focused) cell.border else GuideGlassEdge, shape)
+            .semantics { contentDescription = "Sports" }
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.key == Key.DirectionDown) {
+                    if (event.type == KeyEventType.KeyDown) onDown()
+                    true
+                } else false
+            }
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null, onClick = onOpen
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Default.SportsFootball,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
 /** Multiview uses the guide's existing TV focus treatment and Down-to-guide behavior. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

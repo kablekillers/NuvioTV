@@ -12,6 +12,8 @@ sealed class Screen(val route: String) {
     data object LiveTvPlayer : Screen("live_tv_player")
     data object LiveTvMultiview : Screen("live_tv_multiview")
     data object SportsMultiview : Screen("live_tv_sports_multiview")
+    /** Live TV's Sports page (scores, schedules, which channels show each game), like Mobile's. */
+    data object LiveSports : Screen("live_tv_sports")
     // Names Nuvio One's Live TV code uses for pages Kable Killers has under other names.
     data object Sports : Screen("sports_hub")
     data object Music : Screen("music_hub")

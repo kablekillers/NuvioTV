@@ -154,6 +154,17 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
     // Games opened from search results (any league), so their details can be shown.
     var searchGames by remember { mutableStateOf<List<SportsEvent>>(emptyList()) }
 
+    // A game opened from Live TV's Sports page: straight to its page, with the add-on links.
+    LaunchedEffect(Unit) {
+        val request = SportsHubLaunch.take() ?: return@LaunchedEffect
+        val game = runCatching { repository.scoreboard(request.league).events }.getOrNull()
+            ?.firstOrNull { it.id == "${request.league.name}:${request.espnId}" || it.id.substringAfterLast(':') == request.espnId }
+            ?: return@LaunchedEffect
+        showIntro = false
+        searchGames = listOf(game)
+        selectedEventId = game.id
+    }
+
     LaunchedEffect(selectedLeague, allTab, lifecycleOwner) {
         if (allTab || selectedLeague.scoreboardPath == null) {
             loading = false

@@ -1651,6 +1651,11 @@ private fun GamePage(
                     )
                 }
             }
+            // Kable Killers: this game's links from your sports add-ons (the Sports Hub's game page).
+            if (com.nuvio.tv.ui.screens.sports.SportsHubLaunch.canOpen(ev.id)) {
+                val m = f()
+                item { SportsAction("▶  Sports add-on links", modifier = m, onClick = { com.nuvio.tv.ui.screens.sports.SportsHubLaunch.open(ev.id) }) }
+            }
             val m = f()
             item { SportsAction(if (matches.isEmpty()) stringResource(R.string.iptv_sports_pick_channel) else stringResource(R.string.iptv_sports_fix_channel_action), modifier = m, onClick = onFix) }
         }

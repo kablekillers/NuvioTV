@@ -1676,12 +1676,12 @@ private fun LegacySidebarScaffold(
                                     }
                                 }
                             } else if (isExpanded) {
-                                BrandWordmark(
-                                    contentDescription = stringResource(R.string.app_name),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(42.dp)
-                                )
+                                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+                                    com.nuvio.tv.ui.components.BrandIcon(
+                                        contentDescription = stringResource(R.string.app_name),
+                                        size = 46.dp
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))

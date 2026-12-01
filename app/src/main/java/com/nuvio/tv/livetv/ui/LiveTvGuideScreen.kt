@@ -204,6 +204,7 @@ fun LiveTvGuideScreen(
         onOpenFullscreen = onOpenFullscreen,
         onOpenSettings = onOpenSettings,
         onOpenRecordings = onOpenRecordings,
+        onOpenSports = onOpenSports,
         onOpenMultiview = onOpenMultiview,
         onOpenSportsMultiview = onOpenSportsMultiview,
         onFindInNuvio = onFindInNuvio,
@@ -220,6 +221,7 @@ private fun LiveTvGuideScreenBody(
     onOpenSettings: () -> Unit,
     /** Opens Recordings (the ● button beside the ⚙). */
     onOpenRecordings: () -> Unit = {},
+    onOpenSports: () -> Unit = {},
     onOpenMultiview: () -> Unit = {},
     onOpenSportsMultiview: (Int, String?) -> Unit = { _, _ -> onOpenMultiview() },
     onFindInNuvio: () -> Unit = {},
@@ -1219,6 +1221,7 @@ private fun LiveTvGuideScreenBody(
                     if (!toSearch) runCatching { gridFocus.requestFocus() }
                 },
                 onRecordings = onOpenRecordings,
+                onSports = onOpenSports,
                 onMultiview = onOpenMultiview,
                 playlistName = if (settings.showPlaylistInInfo) headerChannel?.sourceId?.let { playlistNames[it] } else null,
                 settings = settings,
@@ -2591,6 +2594,7 @@ private fun GuideHeader(
     onGearDown: () -> Unit = {},
     /** Opens Recordings (the ● beside the ⚙). */
     onRecordings: () -> Unit = {},
+    onSports: () -> Unit = {},
     onMultiview: () -> Unit = {}
 ) {
     if (!settings.showProgramDetails && !showPreview) {
@@ -2602,6 +2606,8 @@ private fun GuideHeader(
             LiveText(stringResource(R.string.iptv_settings_live_tv), size = 16.sp, weight = FontWeight.Bold, modifier = Modifier.weight(1f))
             status?.let { LiveText(it, color = NuvioTheme.colors.TextSecondary, size = 13.sp) }
             Spacer(Modifier.width(16.dp))
+            GuideSportsButton(onOpen = onSports, onDown = onGearDown)
+            Spacer(Modifier.width(6.dp))
             GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
             Spacer(Modifier.width(6.dp))
             GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
@@ -2755,6 +2761,8 @@ private fun GuideHeader(
         }
         // Recordings (●) and the ⚙ for the guide's display settings, in the corner of the panel.
         Row {
+            GuideSportsButton(onOpen = onSports, onDown = onGearDown)
+            Spacer(Modifier.width(6.dp))
             GuideMultiviewButton(onOpen = onMultiview, onDown = onGearDown)
             Spacer(Modifier.width(6.dp))
             GuideRecordingsButton(onOpen = onRecordings, onDown = onGearDown)
