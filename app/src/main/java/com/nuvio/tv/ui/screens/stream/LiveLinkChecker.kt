@@ -6,6 +6,9 @@ import com.nuvio.tv.ui.screens.player.PlayerPlaybackNetworking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -19,17 +22,24 @@ import java.net.UnknownHostException
 internal enum class LinkHealth { Checking, Ok, Dead }
 
 /**
- * Same behaviour as Kable Killers Mobile: live sports / TV links are listed right
- * away and tested in the background; only links that are clearly dead twice in a
- * row are hidden (and never all of them). Results are kept for 10 minutes.
+ * Live sports / TV links are listed right away and tested in the background, highest quality
+ * first, six at a time, stopping once one works; only links that are clearly dead twice in a
+ * row are hidden (and never all of them). Results are kept for 30 seconds.
  * Torrent, debrid, YouTube and external-app links aren't tested.
  */
 internal object LiveLinkChecker {
-    private const val TTL_MILLIS = 10 * 60_000L
+    /** How long a result is kept (as in reelhumann's Sports Hub: fresh, so a link that died is noticed). */
+    private const val TTL_MILLIS = 30_000L
+    /** Links checked at the same time. */
+    private const val BATCH = 6
+    /** Most links checked for one list. */
+    private const val MAX_PROBES = 24
     private val liveTypes = setOf("tv", "sport", "sports", "channel", "channels", "livetv", "live", "event", "events")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val gate = Semaphore(6)
+    private val gate = Semaphore(BATCH)
     private val results = mutableStateMapOf<String, Pair<LinkHealth, Long>>()
+    private val resolution = Regex("""\b(2160|1440|1080|720|576|540|480|360|240)p\b""", RegexOption.IGNORE_CASE)
+    private val uhd = Regex("""\b(4k|uhd)\b""", RegexOption.IGNORE_CASE)
 
     fun appliesTo(type: String?): Boolean = type?.lowercase()?.trim() in liveTypes
 
@@ -49,34 +59,110 @@ internal object LiveLinkChecker {
 
     fun isTestable(stream: Stream): Boolean = directUrl(stream) != null
 
+    /** The picture height a link says it has (1080 for "1080p", 2160 for "4K"), 0 when it doesn't say. */
+    fun advertisedHeight(vararg labels: String?): Int {
+        val text = labels.filterNotNull().joinToString(" ")
+        return resolution.find(text)?.groupValues?.get(1)?.toIntOrNull() ?: if (uhd.containsMatchIn(text)) 2160 else 0
+    }
+
+    private fun heightOf(stream: Stream): Int =
+        maxOf(stream.qualityValue, advertisedHeight(stream.name, stream.title, stream.description))
+
     /** null when the link isn't tested (always shown). */
     fun health(stream: Stream): LinkHealth? {
         val key = key(stream) ?: return null
-        return results[key]?.first ?: LinkHealth.Checking
+        val (health, at) = results[key] ?: return null
+        // An old answer no longer counts (a link still being checked does).
+        return if (health == LinkHealth.Checking || System.currentTimeMillis() - at < TTL_MILLIS) health else null
     }
 
+    /**
+     * Tests the list like reelhumann's Sports Hub: the highest quality first, six at a time, and it
+     * stops once a link works (the rest are shown untested). Results are kept for 30 seconds.
+     * Only a clear "dead" (twice) hides a link; slow or unclear answers count as working.
+     */
     fun check(streams: List<Stream>) {
         val time = System.currentTimeMillis()
-        streams.forEach { stream ->
-            val key = key(stream) ?: return@forEach
-            val existing = results[key]
-            if (existing != null && (existing.first == LinkHealth.Checking || time - existing.second < TTL_MILLIS)) return@forEach
-            results[key] = LinkHealth.Checking to time
-            val url = directUrl(stream) ?: return@forEach
-            val headers = headersOf(stream)
-            scope.launch {
-                val alive = gate.withPermit {
-                    // Only a clear "dead" counts, and it has to happen twice. Slow or
-                    // unclear answers count as working so a good link is never hidden.
-                    val first = withTimeoutOrNull(20_000) { probe(url, headers) } ?: true
-                    first || (withTimeoutOrNull(20_000) { probe(url, headers) } ?: true)
+        val fresh = { stream: Stream ->
+            val existing = key(stream)?.let { results[it] }
+            existing != null && (existing.first == LinkHealth.Checking || time - existing.second < TTL_MILLIS)
+        }
+        val testable = streams.filter { key(it) != null }.distinctBy { key(it) }
+        // A link that just answered is still fresh: nothing to do.
+        if (testable.any { s -> key(s)?.let { results[it] }?.let { it.first == LinkHealth.Ok && time - it.second < TTL_MILLIS } == true }) return
+        val todo = testable.filterNot(fresh).sortedByDescending(::heightOf)
+        if (todo.isEmpty()) return
+        todo.take(MAX_PROBES).forEach { results[key(it)!!] = LinkHealth.Checking to time }
+        scope.launch {
+            var stopped = false
+            todo.take(MAX_PROBES).chunked(BATCH).forEach { batch ->
+                if (stopped) {
+                    // Not needed: shown untested.
+                    withContext(Dispatchers.Main) { batch.forEach { results.remove(key(it)!!) } }
+                    return@forEach
                 }
+                val answers = batch.map { stream ->
+                    async {
+                        gate.withPermit {
+                            val url = directUrl(stream)!!
+                            val headers = headersOf(stream)
+                            val first = withTimeoutOrNull(20_000) { probe(url, headers) }
+                            val answer = if (first == false) withTimeoutOrNull(20_000) { probe(url, headers) } else first
+                            stream to answer
+                        }
+                    }
+                }.awaitAll()
                 withContext(Dispatchers.Main) {
-                    results[key] = (if (alive) LinkHealth.Ok else LinkHealth.Dead) to System.currentTimeMillis()
+                    val now = System.currentTimeMillis()
+                    answers.forEach { (stream, answer) ->
+                        results[key(stream)!!] = (if (answer == false) LinkHealth.Dead else LinkHealth.Ok) to now
+                    }
                 }
+                if (answers.any { it.second == true }) stopped = true
             }
         }
     }
+
+    private val firstWorkingCache = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * The links in [items] (already in the order you'd pick them) checked six at a time until one
+     * works, as in reelhumann's Sports Hub. Returns them with that one first, clearly dead ones
+     * last (never dropped). The working link is remembered for 30 seconds under [cacheKey], so
+     * coming straight back doesn't check again.
+     */
+    suspend fun <T> firstWorking(
+        cacheKey: String,
+        items: List<T>,
+        url: (T) -> String,
+        headers: (T) -> Map<String, String>,
+        timeoutMillis: Long = 6_000,
+    ): FirstWorking<T> = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope FirstWorking(null, items)
+        firstWorkingCache[cacheKey]?.let { (winner, at) ->
+            if (System.currentTimeMillis() - at < TTL_MILLIS) {
+                val hit = items.firstOrNull { url(it) == winner }
+                if (hit != null) return@coroutineScope FirstWorking(hit, listOf(hit) + items.filter { it !== hit })
+            }
+        }
+        val dead = mutableListOf<T>()
+        var winner: T? = null
+        for (batch in items.take(MAX_PROBES).chunked(BATCH)) {
+            val answers = batch.map { item ->
+                async { item to withTimeoutOrNull(timeoutMillis) { runCatching { probe(url(item), headers(item)) }.getOrNull() } }
+            }.awaitAll()
+            dead += answers.filter { it.second == false }.map { it.first }
+            winner = answers.firstOrNull { it.second == true }?.first
+            if (winner != null) break
+        }
+        val found = winner
+        if (found != null) firstWorkingCache[cacheKey] = url(found) to System.currentTimeMillis()
+        val rest = items.filter { it !== found && it !in dead }
+        FirstWorking(found, listOfNotNull(found) + rest + dead)
+    }
+
+    /** [working]: the link that answered (null when none did); [ordered]: all of them, that one first. */
+    data class FirstWorking<T>(val working: T?, val ordered: List<T>)
 
     /** One quick check of a link: false = clearly dead, true = works, null = can't tell. */
     suspend fun probeOnce(url: String, headers: Map<String, String>): Boolean? = probe(url, headers)

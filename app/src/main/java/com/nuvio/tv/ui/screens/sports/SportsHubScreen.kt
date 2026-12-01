@@ -1089,9 +1089,15 @@ private fun GameCard(event: SportsEvent, focusRequester: FocusRequester, showLea
             .cinemaFocusShine(focused, strength = 0.14f)
             .onFocusChanged { focused = it.isFocused }
             .clickable(onClick = onSelect)
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Matchup artwork: both teams' logos on the card.
+        val awaySide = event.away
+        val homeSide = event.home
+        if (awaySide != null && homeSide != null) MatchupArt(awaySide, homeSide, event.league)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (event.status == SportsEventStatus.POSTPONED) StatusBadge(event)
             Text(
@@ -1123,6 +1129,52 @@ private fun GameCard(event: SportsEvent, focusRequester: FocusRequester, showLea
                 Spacer(Modifier.width(6.dp))
             }
             Text(whenText(event), color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        }
+        }
+      }
+    }
+}
+
+/** Matchup artwork: the two teams' logos side by side ("away  vs  home") on a game card. */
+@Composable
+private fun MatchupArt(away: SportsCompetitor, home: SportsCompetitor, league: SportsLeague) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1B2433), Color(0xFF101A2A))))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        MatchupLogo(away, league)
+        Text("VS", color = Color(0xFFA8C3EB), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+        MatchupLogo(home, league)
+    }
+}
+
+@Composable
+private fun MatchupLogo(team: SportsCompetitor, league: SportsLeague) {
+    val size = 38.dp
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        var failed by remember(team.name) { mutableStateOf(false) }
+        val logo = team.logoUrl ?: teamLogoUrl(league, team.abbreviation)
+        if (logo == null || failed) {
+            Box(
+                Modifier.size(size).clip(CircleShape).background(Color(0xFF253750)),
+                contentAlignment = Alignment.Center
+            ) {
+                val initials = team.abbreviation?.takeIf { it.isNotBlank() }?.take(4)
+                    ?: team.name.trim().split(Regex("\\s+")).take(3).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
+                Text(initials, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
+        } else {
+            AsyncImage(
+                model = logo,
+                contentDescription = team.name,
+                contentScale = ContentScale.Fit,
+                onError = { failed = true },
+                modifier = Modifier.size(size)
+            )
         }
     }
 }

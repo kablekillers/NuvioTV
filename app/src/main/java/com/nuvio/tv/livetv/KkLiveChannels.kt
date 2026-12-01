@@ -346,16 +346,15 @@ class KkLiveChannels @Inject constructor(
             .map { AddonStreamSource(url = it.url, headers = it.headers, label = FREE_LABEL + it.title, qualityValue = 0) }
         // The channel link is a redirect, which can't carry headers: links needing none first.
         val (plain, needHeaders) = free.partition { it.headers.isEmpty() }
-        val tried = coroutineScope {
-            plain.take(4).map { link ->
-                async { link to (withTimeoutOrNull(7_000) { runCatching { LiveLinkChecker.probeOnce(link.url, link.headers) }.getOrNull() } == true) }
-            }.awaitAll()
-        }
-        val freeWorking = tried.filter { it.second }.map { it.first }
-        if (freeWorking.isNotEmpty()) return@withContext freeWorking
+        // Six at a time until one works (remembered for 30 seconds).
+        val freeCheck = LiveLinkChecker.firstWorking("kkfree:$slug", plain.take(12), { it.url }, { it.headers }, timeoutMillis = 7_000)
+        freeCheck.working?.let { return@withContext listOf(it) }
         val fromAddons = runCatching { addonLinks(slug) }.getOrElse { if (it is CancellationException) throw it; emptyList() }
-        fromAddons + tried.map { it.first } + plain.drop(4) + needHeaders
+        fromAddons + freeCheck.ordered + plain.drop(12) + needHeaders
     }
+
+    private fun qualityOf(source: AddonStreamSource): Int =
+        maxOf(source.qualityValue, LiveLinkChecker.advertisedHeight(source.label))
 
     /** The add-on links for the channel, working ones first. */
     private suspend fun addonLinks(slug: String): List<AddonStreamSource> = withContext(Dispatchers.Default) {
@@ -385,14 +384,13 @@ class KkLiveChannels @Inject constructor(
                     }
                 }
             }.awaitAll().flatten()
-        }.sortedBy { it.first }.map { it.second }.distinctBy { it.url }
-        if (candidates.isEmpty()) return@withContext emptyList()
-        // Check the first few quickly; ones that answer go first (unknown counts as fine).
-        val checked = candidates.take(5).map { candidate ->
-            candidate to (withTimeoutOrNull(6_000) { runCatching { LiveLinkChecker.probeOnce(candidate.url, candidate.headers) }.getOrNull() } != false)
         }
-        val working = checked.filter { it.second }.map { it.first }
-        (working + checked.filterNot { it.second }.map { it.first } + candidates.drop(5)).ifEmpty { candidates }
+            // Highest quality first (premium add-ons first among equals), like reelhumann's Sports Hub.
+            .sortedWith(compareByDescending<Pair<Int, AddonStreamSource>> { qualityOf(it.second) }.thenBy { it.first })
+            .map { it.second }.distinctBy { it.url }
+        if (candidates.isEmpty()) return@withContext emptyList()
+        // Six at a time until one works; it goes first (remembered for 30 seconds).
+        LiveLinkChecker.firstWorking("kkaddon:$slug", candidates, { it.url }, { it.headers }).ordered
     }
 
     companion object {
