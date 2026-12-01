@@ -170,3 +170,8 @@
 -dontwarn org.xbill.DNS.spi.**
 # Readable crash reports: keep the app's own names (unused code is still removed).
 -keep,allowshrinking,allowoptimization class com.nuvio.tv.** { *; }
+
+# Music Now Playing: crashed only on the Fire TV Stick 4K Max (Android 11) with values in the wrong
+# place while the screen recomposed. Leave this very large screen exactly as compiled (no R8 rewriting).
+-keep class com.nuvio.tv.music.MusicNowPlayingScreenKt { *; }
+-keep class com.nuvio.tv.music.MusicNowPlayingScreenKt$* { *; }

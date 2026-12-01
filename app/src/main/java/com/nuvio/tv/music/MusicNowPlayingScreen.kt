@@ -112,6 +112,33 @@ import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.stringResource
 import com.nuvio.tv.R
 
+/**
+ * Back on Now Playing: closes the playlist picker, then the big lyrics, then the screen. One
+ * handler in its own small composable: the Fire TV Stick 4K Max (Android 11) crashed inside the
+ * three back handlers that used to sit in the middle of the (very large) Now Playing screen.
+ */
+@Composable
+private fun NowPlayingBack(
+    pickerOpen: Boolean,
+    lyricsOpen: Boolean,
+    onClose: () -> Unit,
+    onClosePicker: () -> Unit,
+    onCloseLyrics: () -> Unit,
+) {
+    val close by androidx.compose.runtime.rememberUpdatedState(onClose)
+    val closePicker by androidx.compose.runtime.rememberUpdatedState(onClosePicker)
+    val closeLyrics by androidx.compose.runtime.rememberUpdatedState(onCloseLyrics)
+    val picker by androidx.compose.runtime.rememberUpdatedState(pickerOpen)
+    val lyrics by androidx.compose.runtime.rememberUpdatedState(lyricsOpen)
+    BackHandler(enabled = true) {
+        when {
+            picker -> closePicker()
+            lyrics -> closeLyrics()
+            else -> close()
+        }
+    }
+}
+
 private enum class NowPlayingTab(@androidx.annotation.StringRes val labelRes: Int) {
     LYRICS(R.string.music_p2_lyrics),
     QUEUE(R.string.music_p2_up_next),
@@ -175,8 +202,10 @@ internal fun MusicNowPlayingScreen(
     val albumId = song?.albumId?.takeIf { it.isNotBlank() } ?: albumInfo?.first
     val albumName = song?.albumName?.takeIf { it.isNotBlank() } ?: albumInfo?.second
     val canOpenAlbum = albumId != null && song?.localUri == null
+    // Read every time (not only in one branch), so this screen composes the same way each time.
+    val albumFallback = stringResource(R.string.music_p2_album)
     val albumLabel = albumName?.takeIf { it.isNotBlank() }
-        ?: if (canOpenAlbum) stringResource(R.string.music_p2_album) else null
+        ?: if (canOpenAlbum) albumFallback else null
     val albumFocus = remember { FocusRequester() }
     var albumFocused by remember { mutableStateOf(false) }
     val windowInfo = LocalWindowInfo.current
@@ -206,17 +235,13 @@ internal fun MusicNowPlayingScreen(
         }
     }
 
-    BackHandler(enabled = !showPlaylistPicker && !lyricsExpanded) {
-        onClose()
-    }
-
-    BackHandler(enabled = showPlaylistPicker) {
-        showPlaylistPicker = false
-    }
-
-    BackHandler(enabled = lyricsExpanded && !showPlaylistPicker) {
-        lyricsExpanded = false
-    }
+    NowPlayingBack(
+        pickerOpen = showPlaylistPicker,
+        lyricsOpen = lyricsExpanded,
+        onClose = onClose,
+        onClosePicker = { showPlaylistPicker = false },
+        onCloseLyrics = { lyricsExpanded = false },
+    )
 
     LaunchedEffect(windowInfo) {
         // A dialog's window receives focus after its content composes. Wait for that focus,
