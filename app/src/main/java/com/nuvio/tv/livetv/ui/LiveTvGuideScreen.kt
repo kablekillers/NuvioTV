@@ -190,7 +190,8 @@ fun LiveTvGuideScreen(
     onReturnTo: (String) -> Unit = {},
     viewModel: LiveTvViewModel = hiltViewModel(),
     onOpenMultiview: () -> Unit = {},
-    onOpenSportsMultiview: (Int, String?) -> Unit = { _, _ -> onOpenMultiview() }
+    onOpenSportsMultiview: (Int, String?) -> Unit = { _, _ -> onOpenMultiview() },
+    onOpenSports: () -> Unit = {}
 ) {
     // Hold the first draw until the saved settings and menu look are read. Before that the guide
     // only has the built-in defaults, and it drew one frame of the old look, then redrew.

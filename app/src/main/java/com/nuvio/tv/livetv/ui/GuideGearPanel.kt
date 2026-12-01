@@ -1,5 +1,6 @@
 package com.nuvio.tv.livetv.ui
 
+import androidx.compose.material.icons.filled.SportsFootball
 import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -250,7 +251,7 @@ internal fun GuideSportsButton(modifier: Modifier = Modifier, onOpen: () -> Unit
         contentAlignment = Alignment.Center
     ) {
         androidx.compose.material3.Icon(
-            androidx.compose.material.icons.Icons.Default.SportsFootball,
+            androidx.compose.material.icons.Icons.Filled.SportsFootball,
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(19.dp)
