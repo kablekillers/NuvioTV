@@ -34,6 +34,6 @@ class StorePageParseTest {
         val nebula = InstallableApp("nebula", "Nebula", "", "https://example.com/nebula.apk")
         val store = InstallAppsCatalog.parseStorePage(html) +
             InstallableApp("store:n", "Nebula", "", "https://other.example.com/nebula.apk")
-        assertEquals(listOf("Nebula", "SportzX", "KK Installer"), InstallAppsCatalog.merge(listOf(nebula), store).map { it.name })
+        assertEquals(listOf("Nebula", "SportzX"), InstallAppsCatalog.merge(listOf(nebula), store).map { it.name })
     }
 }

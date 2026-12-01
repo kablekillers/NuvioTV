@@ -87,13 +87,28 @@ object InstallAppsCatalog {
             )
         }.toList()
 
+    /**
+     * Store apps left out of Install Apps on the TV: the phone-only Spotify, the two phone
+     * installers (KK Installer, KK Install Checker) and the Dartball app.
+     */
+    private val HIDDEN = listOf(
+        Regex("spotify.*mobile", RegexOption.IGNORE_CASE),
+        Regex("\\bkk[ -]?install", RegexOption.IGNORE_CASE),
+        Regex("dartball", RegexOption.IGNORE_CASE),
+    )
+
+    fun isHidden(app: InstallableApp): Boolean {
+        val file = app.apkUrl.substringAfterLast('/').substringBefore('?')
+        return HIDDEN.any { it.containsMatchIn(app.name) || it.containsMatchIn(file) }
+    }
+
     /** apps.json entries first (they can carry a package name), then store-page cards not already listed. */
     fun merge(catalog: List<InstallableApp>, storePage: List<InstallableApp>): List<InstallableApp> {
         val seenUrls = catalog.map { it.apkUrl.lowercase() }.toMutableSet()
         val seenNames = catalog.map { it.name.lowercase() }.toMutableSet()
-        return catalog + storePage.filter { app ->
+        return (catalog + storePage.filter { app ->
             seenUrls.add(app.apkUrl.lowercase()) && seenNames.add(app.name.lowercase())
-        }
+        }).filterNot(::isHidden)
     }
 
     private fun plainText(html: String): String =
