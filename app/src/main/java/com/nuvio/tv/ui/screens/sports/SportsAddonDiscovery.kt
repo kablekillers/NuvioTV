@@ -43,8 +43,9 @@ class SportsAddonDiscovery @Inject constructor(
         event: SportsEvent,
         replays: Boolean = false,
         onPartial: ((List<SportsCatalogMatch>) -> Unit)? = null,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): DiscoveryResult =
-        discover(event.league, listOf(event), replays, browsingLeague = false, onPartial = onPartial)
+        discover(event.league, listOf(event), replays, browsingLeague = false, onPartial = onPartial, onProgress = onProgress)
 
     suspend fun discoverLeague(league: SportsLeague, events: List<SportsEvent>, replays: Boolean): List<SportsCatalogMatch> =
         discover(league, events, replays, browsingLeague = true).matches
@@ -55,6 +56,7 @@ class SportsAddonDiscovery @Inject constructor(
         replays: Boolean,
         browsingLeague: Boolean,
         onPartial: ((List<SportsCatalogMatch>) -> Unit)? = null,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): DiscoveryResult {
         val addons = addonRepository.getInstalledAddons().first().filter { it.enabled }
         // Keyed by game IDs (not scores), so live score refreshes and re-opening
@@ -65,7 +67,7 @@ class SportsAddonDiscovery @Inject constructor(
             addons.map { it.baseUrl }.sorted().joinToString(","),
         ).joinToString("|")
         cachedResult(key)?.let { return it }
-        val result = discoverUncached(addons, league, events, replays, browsingLeague, onPartial)
+        val result = discoverUncached(addons, league, events, replays, browsingLeague, onPartial, onProgress)
         // Don't keep a result where every add-on failed (e.g. network blip).
         if (result.catalogsChecked == 0 || result.catalogErrors < result.catalogsChecked) {
             storeResult(key, result)
@@ -80,6 +82,7 @@ class SportsAddonDiscovery @Inject constructor(
         replays: Boolean,
         browsingLeague: Boolean,
         onPartial: ((List<SportsCatalogMatch>) -> Unit)? = null,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): DiscoveryResult = withContext(Dispatchers.Default) {
         val matcher = SportsEventMatcher.Prepared(events)
         val limit = Semaphore(8)
@@ -88,7 +91,7 @@ class SportsAddonDiscovery @Inject constructor(
         val channelTerms = if (replays) emptySet() else SportsChannelMatcher.terms(league, events)
         val channelQueries = if (replays) emptyList() else SportsChannelMatcher.searchQueries(league, events)
         val deepQueries = deepSearchQueries(league, events)
-        val requests = addons.flatMap { addon ->
+        val requestsByAddon = addons.flatMap { addon ->
             val listed = SportsAddonCatalogs.isListedProvider(addon)
             SportsAddonCatalogs.routes(addon, league, replays).mapNotNull { catalog ->
                 val required = catalog.extra.filter { it.isRequired }
@@ -102,7 +105,7 @@ class SportsAddonDiscovery @Inject constructor(
                 } else listOf(null)
                 if (searchTerms.isEmpty()) return@mapNotNull null
                 val skipRequired = required.any { it.name == "skip" }
-                async {
+                addon.baseUrl to async {
                     val firstPages = genres.flatMap { genre -> searchTerms.map { genre to it } }.map { (genre, term) ->
                         async {
                             limit.withPermit {
@@ -171,6 +174,19 @@ class SportsAddonDiscovery @Inject constructor(
                 }
             }
         }
+        val requests = requestsByAddon.map { it.second }
+        // "Searching your add-ons · 3 of 7": an add-on counts once all its lists answered (or gave up).
+        if (onProgress != null) {
+            val groups = requestsByAddon.groupBy({ it.first }, { it.second })
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            runCatching { onProgress(0, groups.size) }
+            groups.values.forEach { group ->
+                launch {
+                    group.forEach { runCatching { it.join() } }
+                    runCatching { onProgress(done.incrementAndGet(), groups.size) }
+                }
+            }
+        }
         // Faster links (like Mobile): show what each add-on found as soon as it answers.
         if (onPartial != null) {
             val answered = java.util.concurrent.ConcurrentLinkedQueue<CatalogMatches>()
@@ -209,7 +225,8 @@ class SportsAddonDiscovery @Inject constructor(
         catalog: CatalogDescriptor,
         args: Map<String, String>,
     ): List<MetaPreview>? = try {
-        val response = withTimeoutOrNull(15_000) {
+        // A slow add-on is given 8 seconds per list, so it can't hold up the game page.
+        val response = withTimeoutOrNull(8_000) {
             catalogRepository.getCatalog(
                 addonBaseUrl = addon.baseUrl,
                 addonId = addon.id,

@@ -648,7 +648,7 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
             if (gameListsReady) LaunchedEffect(Unit) { closeDetails() }
         } else {
             LaunchedEffect(selected.id) { streamsViewModel.lookup(selected) }
-            GameDetailsDialog(selected, repository, streamsViewModel.matches, streamsViewModel.browse, streamsViewModel.diagnostics, streamsViewModel.loading, streamsViewModel.error, onOpenStream = { match -> onOpenStream(match) }, onAddMultiview = { match -> multiviewPending = selected.title; multiviewViewModel.search(match); closeDetails() }, onDismiss = closeDetails)
+            GameDetailsDialog(selected, repository, streamsViewModel.matches, streamsViewModel.browse, streamsViewModel.diagnostics, streamsViewModel.loading, streamsViewModel.error, streamsViewModel.progress, { streamsViewModel.keyOf(it) in streamsViewModel.working }, onOpenStream = { match -> onOpenStream(match) }, onAddMultiview = { match -> multiviewPending = selected.title; multiviewViewModel.search(match); closeDetails() }, onDismiss = closeDetails)
         }
     }
 
@@ -1180,7 +1180,7 @@ private fun MatchupLogo(team: SportsCompetitor, league: SportsLeague) {
 }
 
 @Composable
-private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventRepository, matches: List<SportsCatalogMatch>, browse: List<SportsCatalogMatch>, diagnostics: String, loading: Boolean, error: String?, onOpenStream: (SportsCatalogMatch) -> Unit, onAddMultiview: (SportsCatalogMatch) -> Unit, onDismiss: () -> Unit) {
+private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventRepository, matches: List<SportsCatalogMatch>, browse: List<SportsCatalogMatch>, diagnostics: String, loading: Boolean, error: String?, progress: Pair<Int, Int>?, isWorking: (SportsCatalogMatch) -> Boolean, onOpenStream: (SportsCatalogMatch) -> Unit, onAddMultiview: (SportsCatalogMatch) -> Unit, onDismiss: () -> Unit) {
     var boxScore by remember(event.id) { mutableStateOf<SportsBoxScore?>(null) }
     var statsLoading by remember(event.id) { mutableStateOf(event.status != SportsEventStatus.SCHEDULED) }
     var statsFailed by remember(event.id) { mutableStateOf(false) }
@@ -1259,6 +1259,8 @@ private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventReposit
                 Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
                     Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         DetailHeading("WATCH GAME")
+                        // "Searching your add-ons · 5 of 7 (71%)", while the search runs.
+                        if (loading && progress != null && progress.second > 0) SearchProgress(progress.first, progress.second)
                         when {
                             loading && matches.isEmpty() -> InfoPanel("Searching installed sports add-ons…")
                             error != null -> InfoPanel(error)
@@ -1281,7 +1283,7 @@ private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventReposit
                                     Text("FULL GAME REPLAYS", color = CinemaGold.Base, fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
                                     full.take(12).forEach { match ->
-                                        SourceRow(match, verified = true) { onOpenStream(match) }
+                                        SourceRow(match, verified = true, working = isWorking(match)) { onOpenStream(match) }
                                     }
                                 }
                                 if (clips.isNotEmpty()) {
@@ -1294,10 +1296,10 @@ private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventReposit
                                 }
                             }
                             else -> matches.take(12).forEach { match ->
-                                SourceRow(match, verified = true, onMultiview = { onAddMultiview(match) }) { onOpenStream(match) }
+                                SourceRow(match, verified = true, working = isWorking(match), onMultiview = { onAddMultiview(match) }) { onOpenStream(match) }
                             }
                         }
-                        if (loading && matches.isNotEmpty()) {
+                        if (loading && matches.isNotEmpty() && progress == null) {
                             Text("Still checking more add-ons…", color = Muted, fontSize = 12.sp)
                         }
                     }
@@ -1436,6 +1438,7 @@ private fun DetailHeading(text: String) {
 private fun SourceRow(
     match: SportsCatalogMatch,
     verified: Boolean,
+    working: Boolean = false,
     onMultiview: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
@@ -1443,7 +1446,7 @@ private fun SourceRow(
     // was skipped by the remote's Down button.
     if (onMultiview != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { SourceRow(match, verified, onMultiview = null, onClick = onClick) }
+            Box(Modifier.weight(1f)) { SourceRow(match, verified, working, onMultiview = null, onClick = onClick) }
             PanelButton("＋ Multi-View", active = false, onClick = onMultiview)
         }
         return
@@ -1476,10 +1479,30 @@ private fun SourceRow(
                 com.nuvio.tv.core.links.LinkMemory.workedBefore(match.streamId, match.title, match.addon.displayName)
             }
             Text(
-                if (worked) "${match.addon.displayName}  ·  ✓ Worked last time" else match.addon.displayName,
-                color = if (worked) CinemaGold.Soft else Muted,
+                buildString {
+                    append(match.addon.displayName)
+                    if (working) append("  ·  ⚡ Working")
+                    else if (worked) append("  ·  ✓ Worked last time")
+                },
+                color = if (working || worked) CinemaGold.Soft else Muted,
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
             )
+        }
+    }
+}
+
+/** "Searching your add-ons · 5 of 7 (71%)" with a bar that fills as each add-on answers. */
+@Composable
+private fun SearchProgress(done: Int, total: Int) {
+    val fraction = (done.toFloat() / total).coerceIn(0f, 1f)
+    val shown by androidx.compose.animation.core.animateFloatAsState(fraction, label = "searchProgress")
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            "Searching your add-ons · $done of $total (${(fraction * 100).toInt()}%)",
+            color = Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+        )
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.10f))) {
+            Box(Modifier.fillMaxWidth(shown).height(6.dp).clip(CircleShape).background(CinemaGold.brush))
         }
     }
 }

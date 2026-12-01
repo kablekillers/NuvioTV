@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -18,6 +19,7 @@ class SportsStreamsViewModel @Inject constructor(
     private val liveTv: SportsLiveTv,
     private val hubSearch: SportsHubSearch,
     private val liveTvRepositoryLazy: dagger.Lazy<com.nuvio.tv.livetv.data.LiveTvRepository>,
+    private val streamRepository: com.nuvio.tv.domain.repository.StreamRepository,
 ) : ViewModel() {
     // Built only when US Channels is opened (not for every Sports Hub visit).
     private val liveTvRepository get() = liveTvRepositoryLazy.get()
@@ -58,7 +60,61 @@ class SportsStreamsViewModel @Inject constructor(
         private set
     var error by androidx.compose.runtime.mutableStateOf<String?>(null)
         private set
+    /** Add-ons searched so far for this game (done, total); null when not searching. */
+    var progress by androidx.compose.runtime.mutableStateOf<Pair<Int, Int>?>(null)
+        private set
+    /** Links that were checked and play (⚡ Working). */
+    var working by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
+        private set
     private var job: Job? = null
+    private var verifyJob: Job? = null
+
+    /** The key [working] uses for a link. */
+    fun keyOf(match: SportsCatalogMatch): String = match.addon.baseUrl + "|" + match.contentType + "|" + match.streamId
+
+    /** Both teams' names in the title: a real game link, not a channel or a guess. */
+    private fun namesTeams(match: SportsCatalogMatch) = match.score >= 50
+
+    /** Checked-and-working links that name both teams go to the top; the rest keep their order. */
+    private fun prioritized(list: List<SportsCatalogMatch>): List<SportsCatalogMatch> {
+        val ok = working
+        val (top, rest) = list.partition { namesTeams(it) && keyOf(it) in ok }
+        return top + rest
+    }
+
+    /**
+     * Checks the game links that name both teams (up to 12): gets each one's streams and tests them
+     * highest quality first, six at a time, until one plays. Those links get ⚡ Working and move up.
+     */
+    private fun verify(eventId: String, list: List<SportsCatalogMatch>) {
+        verifyJob?.cancel()
+        val candidates = list.filter(::namesTeams).filter { keyOf(it) !in working }.take(12)
+        if (candidates.isEmpty()) return
+        verifyJob = viewModelScope.launch {
+            candidates.chunked(6).forEach { batch ->
+                val found = batch.map { match ->
+                    async {
+                        val result = kotlinx.coroutines.withTimeoutOrNull(10_000) {
+                            runCatching { streamRepository.getStreamsFromAddon(match.addon, match.contentType, match.streamId) }.getOrNull()
+                        }
+                        val streams = (result as? com.nuvio.tv.core.network.NetworkResult.Success)?.data.orEmpty()
+                            .filter { it.infoHash == null && it.externalUrl == null && it.url?.startsWith("http", ignoreCase = true) == true }
+                            .sortedByDescending { maxOf(it.qualityValue, com.nuvio.tv.ui.screens.stream.LiveLinkChecker.advertisedHeight(it.name, it.title, it.description)) }
+                        val check = com.nuvio.tv.ui.screens.stream.LiveLinkChecker.firstWorking(
+                            "hub:" + keyOf(match), streams, { it.url.orEmpty() },
+                            { it.behaviorHints?.proxyHeaders?.request.orEmpty() }
+                        )
+                        match.takeIf { check.working != null }
+                    }
+                }.awaitAll().filterNotNull()
+                if (loadedEventId != eventId) return@launch
+                if (found.isNotEmpty()) {
+                    working = working + found.map(::keyOf)
+                    matches = prioritized(matches)
+                }
+            }
+        }
+    }
     private var loadedEventId: String? = null
 
     suspend fun browseLeague(league: SportsLeague, events: List<SportsEvent>, replays: Boolean): List<SportsCatalogMatch> =
@@ -79,28 +135,34 @@ class SportsStreamsViewModel @Inject constructor(
         if (event.id == loadedEventId && error == null) return
         loadedEventId = event.id
         job?.cancel()
+        verifyJob?.cancel()
         matches = emptyList()
         browse = emptyList()
         diagnostics = ""
         error = null
+        progress = null
         loading = true
         job = viewModelScope.launch {
             try {
                 val isFinal = event.status == SportsEventStatus.FINAL || event.kind == SportsContentKind.REPLAY
                 // Links appear as each add-on answers instead of after the slowest one.
                 val showPartial: (List<SportsCatalogMatch>) -> Unit = { partial ->
-                    viewModelScope.launch { if (loading && partial.size >= matches.size) matches = partial }
+                    viewModelScope.launch { if (loading && partial.size >= matches.size) matches = prioritized(partial) }
+                }
+                val showProgress: (Int, Int) -> Unit = { done, total ->
+                    viewModelScope.launch { if (loading) progress = done to total }
                 }
                 val result = if (isFinal) {
                     coroutineScope {
-                        val recordings = async { discovery.discover(event, replays = true, onPartial = showPartial) }
+                        val recordings = async { discovery.discover(event, replays = true, onPartial = showPartial, onProgress = showProgress) }
                         val live = async { discovery.discover(event) }
                         recordings.await().takeIf { it.matches.isNotEmpty() } ?: live.await()
                     }
                 } else {
-                    discovery.discover(event, onPartial = showPartial)
+                    discovery.discover(event, onPartial = showPartial, onProgress = showProgress)
                 }
-                matches = result.matches
+                matches = prioritized(result.matches)
+                verify(event.id, matches)
                 browse = result.browse
                 diagnostics = "Checked ${result.catalogsChecked} catalogs • ${result.catalogItems} entries • ${result.catalogErrors} errors"
             } catch (cancel: CancellationException) {
@@ -109,6 +171,7 @@ class SportsStreamsViewModel @Inject constructor(
                 error = "Could not load sports sources. Please try again."
             } finally {
                 loading = false
+                progress = null
             }
         }
     }
@@ -130,6 +193,8 @@ class SportsStreamsViewModel @Inject constructor(
 
     fun clear() {
         job?.cancel()
+        verifyJob?.cancel()
+        progress = null
         loadedEventId = null
         matches = emptyList()
         browse = emptyList()
