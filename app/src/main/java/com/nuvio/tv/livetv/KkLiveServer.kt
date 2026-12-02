@@ -45,6 +45,12 @@ class KkLiveServer @Inject constructor(
 
     fun start() {
         if (server != null) return
+        // Sources picked per channel in the Live TV source list, kept on this device.
+        runCatching {
+            val prefs = context.getSharedPreferences("kk_live_source_pins", Context.MODE_PRIVATE)
+            KkSourcePins.load(prefs.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap())
+            KkSourcePins.save = { map -> prefs.edit().clear().apply { map.forEach { (k, v) -> putString(k, v) } }.apply() }
+        }
         val file = File(context.filesDir, "livetv/kk_channels.json")
         channels.save = { text -> file.parentFile?.mkdirs(); file.writeText(text) }
         channels.load = { file.takeIf { it.exists() }?.readText() }

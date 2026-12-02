@@ -479,6 +479,8 @@ private fun LiveTvGuideScreenBody(
     var highlightKey by remember { mutableStateOf<String?>(null) }
     val groupsListState = rememberLazyListState()
     var menuTarget by remember { mutableStateOf<MenuTarget?>(null) }
+    /** A Kable Killers channel whose Sources list is open (hold OK on it in the guide). */
+    var sourcesFor by remember { mutableStateOf<MenuTarget?>(null) }
     var guideGearOpen by remember { mutableStateOf(false) }
     val guideGearFocus = remember { FocusRequester() }
     val groupSearchFocus = remember { FocusRequester() }
@@ -1603,7 +1605,12 @@ private fun LiveTvGuideScreenBody(
                                 if (isOk) {
                                     fun openMenu() {
                                         longPressFired = true
-                                        focusedChannel?.let { menuTarget = MenuTarget(it, focusedBlock) }
+                                        focusedChannel?.let {
+                                            // Kable Killers channels: hold OK opens the channel's Sources
+                                            // (its other options are a button away, and on Menu).
+                                            if (com.nuvio.tv.livetv.KkLiveChannels.slugOf(it.url) != null) sourcesFor = MenuTarget(it, focusedBlock)
+                                            else menuTarget = MenuTarget(it, focusedBlock)
+                                        }
                                     }
                                     if (event.type == KeyEventType.KeyDown) {
                                         if (event.nativeKeyEvent.repeatCount == 0) {
@@ -2201,9 +2208,20 @@ private fun LiveTvGuideScreenBody(
                 }
             )
         }
+        sourcesFor?.let { target ->
+            val slug = com.nuvio.tv.livetv.KkLiveChannels.slugOf(target.channel.url)
+            if (slug == null) sourcesFor = null else LiveTvSourcePicker(
+                channelName = target.channel.name,
+                slug = slug,
+                onDismiss = { sourcesFor = null },
+                onPicked = { sourcesFor = null; viewModel.preview(target.channel); goFullscreen() },
+                onMoreOptions = { sourcesFor = null; menuTarget = target },
+            )
+        }
         menuTarget?.let { target ->
             ChannelContextMenu(
                 target = target,
+                onSources = if (com.nuvio.tv.livetv.KkLiveChannels.slugOf(target.channel.url) != null) ({ menuTarget = null; sourcesFor = target }) else null,
                 reminderSet = target.block?.program?.let { p -> user.reminders.any { it.channelKey == target.channel.key && it.startMs == p.startMs } } == true,
                 onRemind = { p -> viewModel.toggleReminder(target.channel, p); menuTarget = null },
                 recordLabel = recordLabel(target.channel, target.block?.program),
@@ -3884,6 +3902,8 @@ private fun GroupItem(
 @Composable
 private fun ChannelContextMenu(
     target: MenuTarget,
+    /** Kable Killers channels: open the channel's Sources list. */
+    onSources: (() -> Unit)? = null,
     isFavorite: Boolean,
     inFavoritesGroup: Boolean,
     now: Long,
@@ -3946,6 +3966,7 @@ private fun ChannelContextMenu(
             item { MenuHeader(stringResource(R.string.iptv_guide_watch), first = true) }
             item { MenuItem(stringResource(R.string.iptv_ge_watch_full_screen), Modifier.focusRequester(first), onWatch) }
             item { MenuItem(stringResource(R.string.iptv_gear_add_multiview), onClick = { com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(ch.key); onDismiss() }) }
+            if (onSources != null) item { MenuItem("Sources (pick a sharper link)…", onClick = onSources) }
             // On now, with catch-up or a recording running: start it over (right under Watch).
             if (canRestart && (program == null || (now >= program.startMs && now < program.stopMs))) item {
                 MenuItem(restartLabel, onClick = onRestart)

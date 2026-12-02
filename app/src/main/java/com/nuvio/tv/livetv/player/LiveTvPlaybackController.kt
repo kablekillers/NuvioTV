@@ -712,8 +712,12 @@ class LiveTvPlaybackController @Inject constructor(
 
     /** Other links to try, in turn, if the current one can't be played (catch-up variants). */
     private val fallbackUrls = ArrayDeque<String>()
-    /** The Kable Killers channel now playing a free iptv-org link (add-ons are its backup). */
-    private var kkFreeChannel: LiveChannel? = null
+    /** The Kable Killers channel now playing (its playlist entry) and the link it's on, for self-healing. */
+    private var kkChannel: LiveChannel? = null
+    private var kkLink: AddonStreamSource? = null
+    /** Times the Kable Killers channel was reopened on another link since it last played a while. */
+    private var kkHeals = 0
+    @Volatile private var kkReadySince = 0L
     /** The catch-up now playing has actually started (pictures moving), at least once. */
     @Volatile private var archiveStarted = false
 
@@ -736,8 +740,16 @@ class LiveTvPlaybackController @Inject constructor(
             if (!isActive || _state.value.channelKey != channel.key) return@launch
             result.onSuccess { sources ->
                 val first = sources.firstOrNull() ?: return@onSuccess
-                // A free iptv-org link: if it won't play, the channel's add-on links are tried next.
-                kkFreeChannel = if (first.label.startsWith(com.nuvio.tv.livetv.KkLiveChannels.FREE_LABEL)) channel else null
+                // Kable Killers channels heal themselves: a link that drops is set aside and the channel reopened.
+                if (com.nuvio.tv.livetv.KkLiveChannels.slugOf(channel.url) != null) {
+                    if (kkChannel?.key != channel.key) kkHeals = 0
+                    kkChannel = channel
+                    kkLink = first
+                    kkReadySince = 0L
+                } else {
+                    kkChannel = null
+                    kkLink = null
+                }
                 val resolved = channel.copy(
                     url = first.url,
                     headers = channel.headers + first.headers,
@@ -1964,6 +1976,7 @@ class LiveTvPlaybackController @Inject constructor(
                 error = if (playbackState == Player.STATE_READY) null else _state.value.error,
                 reconnectAttempt = if (playbackState == Player.STATE_READY) 0 else _state.value.reconnectAttempt
             )
+            if (playbackState == Player.STATE_READY && kkReadySince == 0L) kkReadySince = System.currentTimeMillis()
             if (playbackState == Player.STATE_ENDED && _shiftStartedAt.value != null && timeshift.isRecording) {
                 // Caught up with the end of what's recorded while it's still recording: carry on
                 // from here (the newest pieces come in), rather than dropping back to live.
@@ -2307,14 +2320,23 @@ class LiveTvPlaybackController @Inject constructor(
             )
         }
         _state.value = _state.value.copy(error = reason, isBuffering = false, reconnectAttempt = attempt)
-        // A free iptv-org link that won't play: the channel's add-on links instead.
-        val free = kkFreeChannel
-        if (free != null && _state.value.catchupTitle == null && free.key == currentChannel?.key) {
-            kkFreeChannel = null
-            com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${free.name}: free link failed ($reason); trying the add-ons")
-            reconnectJob?.cancel()
-            resolveAddonAndPlay(free, null, null, emptyList(), null, 0L, null, skipFree = true)
-            return
+        // A Kable Killers channel that drops: that link is set aside for two minutes and the channel
+        // reopened on the next best one (up to 6 times, with "Reconnect when a channel drops").
+        val kk = kkChannel
+        val link = kkLink
+        if (kk != null && link != null && autoReconnect && _state.value.catchupTitle == null && kk.key == currentChannel?.key) {
+            if (kkReadySince > 0 && System.currentTimeMillis() - kkReadySince > 60_000L) kkHeals = 0
+            if (kkHeals < KK_MAX_HEALS) {
+                kkHeals++
+                com.nuvio.tv.ui.screens.stream.LiveLinkChecker.markFailed(link.url, link.headers)
+                com.nuvio.tv.livetv.model.LiveTvLoadReport.add("Channel ${kk.name}: link dropped ($reason); reopening on another link (try $kkHeals)")
+                reconnectJob?.cancel()
+                reconnectJob = scope.launch {
+                    delay(500L * kkHeals)
+                    if (currentChannel?.key == kk.key) resolveAddonAndPlay(kk, null, null, emptyList(), null, 0L, null)
+                }
+                return
+            }
         }
         if (_state.value.catchupTitle == null && attempt == 2) {
             currentChannel?.let { if (tryGameFailover(it, "failed")) return }
@@ -2420,6 +2442,7 @@ class LiveTvPlaybackController @Inject constructor(
         /** This much further behind live than it normally plays counts as "behind live" in a sports addon game. */
         private const val OWN_BEHIND_MS = 8_000L
         private const val MAX_RECONNECTS = 8
+        private const val KK_MAX_HEALS = 6
         /** No progress for this long while it should be playing = stalled. */
         private const val STALL_MS = 15_000L
         /** How far a replay's own clock may be from the time asked for before it counts as a different show. */

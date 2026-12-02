@@ -149,6 +149,8 @@ fun LiveTvPlayerScreen(
     // The backup copy whose long-press menu is open, the copy the bar's list reopens on, and a
     // tick that rebuilds the backups list after that menu (a rename, a new number).
     var backupMenuFor by remember { mutableStateOf<LiveChannel?>(null) }
+    /** A Kable Killers channel whose Sources list is open (from the play bar's options). */
+    var sourcesFor by remember { mutableStateOf<LiveChannel?>(null) }
     var backupMenuLastKey by remember { mutableStateOf<String?>(null) }
     var backupsTick by remember { mutableIntStateOf(0) }
     // Where the backup button sits, so the backup list can open as a flyout right above it.
@@ -1453,6 +1455,9 @@ fun LiveTvPlayerScreen(
                 onMultiview = if (archive) null else {
                     { dialog = PlayerDialog.NONE; com.nuvio.tv.livetv.multiview.MultiviewQueue.addAndAnnounce(ch.key) }
                 },
+                onSources = if (archive || com.nuvio.tv.livetv.KkLiveChannels.slugOf(ch.url) == null) null else {
+                    { dialog = PlayerDialog.NONE; sourcesFor = ch }
+                },
                 onHide = {
                     viewModel.hideChannel(ch)
                     dialog = PlayerDialog.NONE
@@ -1534,6 +1539,20 @@ fun LiveTvPlayerScreen(
         )
         PlayerDialog.BACKUP_FLYOUT -> if (backups.isEmpty()) dialog = PlayerDialog.NONE
         PlayerDialog.NONE -> Unit
+    }
+    sourcesFor?.let { ch ->
+        val slug = com.nuvio.tv.livetv.KkLiveChannels.slugOf(ch.url)
+        val close = {
+            sourcesFor = null
+            scope.launch { delay(60); runCatching { rootFocus.requestFocus() } }
+            Unit
+        }
+        if (slug == null) sourcesFor = null else LiveTvSourcePicker(
+            channelName = ch.name,
+            slug = slug,
+            onDismiss = close,
+            onPicked = { close(); viewModel.preview(ch); showBanner() },
+        )
     }
     // Holding OK on a copy in either backups list: its options (record, favorites, rename…).
     backupMenuFor?.let { ch ->

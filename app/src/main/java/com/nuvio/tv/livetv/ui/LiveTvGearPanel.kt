@@ -118,7 +118,9 @@ internal fun GearPanel(
     onSettings: () -> Unit,
     onDismiss: () -> Unit,
     /** "Add to Multiview" for the channel on screen (null where it does not apply). */
-    onMultiview: (() -> Unit)? = null
+    onMultiview: (() -> Unit)? = null,
+    /** Kable Killers channels: the channel's Sources list (pick a sharper link). */
+    onSources: (() -> Unit)? = null,
 ) {
     var customizing by remember { mutableStateOf(false) }
     var sizing by remember { mutableStateOf(startPage == "size") }
@@ -334,6 +336,7 @@ internal fun GearPanel(
                 val items = buildList<Triple<String, String?, () -> Unit>> {
                     // Watch from the beginning / Go live: first, where it's easiest to reach.
                     timeAction?.let { add(Triple(it, null, onTimeAction)) }
+                    onSources?.let { add(Triple("Sources", "pick a sharper link", it)) }
                     bell?.let { (label, value, action) -> add(Triple(label, value, action)) }
                     onMultiview?.let { add(Triple(stringResource(R.string.iptv_gear_add_multiview), null, it)) }
                     add(Triple(stringResource(R.string.iptv_gear_screen_size), sizeLabel, { sizing = true }))

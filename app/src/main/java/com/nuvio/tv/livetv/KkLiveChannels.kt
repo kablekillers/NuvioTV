@@ -10,6 +10,8 @@ import com.nuvio.tv.domain.repository.StreamRepository
 import com.nuvio.tv.livetv.player.AddonStreamSource
 import com.nuvio.tv.ui.screens.sports.SportsAddonCatalogs
 import com.nuvio.tv.ui.screens.sports.SportsAddonPriority
+import com.nuvio.tv.ui.screens.sports.SportsChannelMatcher
+import com.nuvio.tv.ui.screens.sports.isForeignFeed
 import com.nuvio.tv.ui.screens.sports.SportsLiveTv
 import com.nuvio.tv.ui.screens.stream.LiveLinkChecker
 import kotlinx.coroutines.CancellationException
@@ -34,6 +36,22 @@ import javax.inject.Singleton
 /** One add-on link for a channel, small enough to keep on disk. */
 @Serializable
 data class KkChannelSource(val addonBaseUrl: String, val addonName: String, val type: String, val id: String, val name: String)
+
+/** One link for a Live TV channel, for the source list: [origin] is the add-on (or iptv-org). */
+data class KkPlayableSource(val url: String, val headers: Map<String, String>, val origin: String, val label: String)
+
+/** The source a viewer chose per channel in the Live TV source list (kept on this device). */
+object KkSourcePins {
+    private val pins = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile var save: ((Map<String, String>) -> Unit)? = null
+
+    fun load(saved: Map<String, String>) { pins.clear(); pins.putAll(saved) }
+    fun get(slug: String): String? = pins[slug]
+    fun set(slug: String, url: String?) {
+        if (url == null) pins.remove(slug) else pins[slug] = url
+        runCatching { save?.invoke(pins.toMap()) }
+    }
+}
 
 /** The last channel list kept on disk: which add-ons it came from and when. */
 @Serializable
@@ -80,7 +98,10 @@ class KkLiveChannels @Inject constructor(
         LINEUP_VERSION + addons.filter { it.enabled }.map { it.baseUrl }.sorted().joinToString(",")
 
     private fun liveCatalogs(addon: Addon): List<CatalogDescriptor> =
-        addon.catalogs.filter { catalog ->
+        if (SportsAddonCatalogs.isPenguPlay(addon)) {
+            // ~190 groups: only its clean channel lists, not the PPV / team / fixture groups.
+            SportsAddonCatalogs.penguChannelLists.mapNotNull { id -> addon.catalogs.firstOrNull { it.id == id } }
+        } else addon.catalogs.filter { catalog ->
             catalog.apiType.lowercase() in liveTypes &&
                 !notChannels.containsMatchIn("${catalog.id} ${catalog.name}") &&
                 addon.resources.any { it.name == "stream" && (it.types.isEmpty() || catalog.apiType in it.types) } &&
@@ -334,63 +355,132 @@ class KkLiveChannels @Inject constructor(
     }
 
     /**
-     * Playable links for the channel. The free iptv-org links come first: the first few are
-     * checked and any that answer are used. Only when none does are the add-ons that carry the
-     * channel asked (best first, clearly dead links skipped). Unchecked iptv-org links go last.
+     * Every link for the channel (the free iptv-org links and each add-on's), untested, for the
+     * Live TV source list and the automatic pick.
      */
-    suspend fun resolve(slug: String, skipFree: Boolean = false): List<AddonStreamSource> = withContext(Dispatchers.Default) {
-        // A free link that passed the check but wouldn't play: straight to the add-ons.
-        if (skipFree) return@withContext addonLinks(slug)
+    suspend fun sources(slug: String): List<KkPlayableSource> = withContext(Dispatchers.Default) {
         val core = KkCoreLineup.channels.firstOrNull { slugOfName(it.name) == slug }
         val free = core?.let { c -> runCatching { iptvOrg.links()[c.name] }.getOrNull() }.orEmpty()
-            .map { AddonStreamSource(url = it.url, headers = it.headers, label = FREE_LABEL + it.title, qualityValue = 0) }
-        // The channel link is a redirect, which can't carry headers: links needing none first.
-        val (plain, needHeaders) = free.partition { it.headers.isEmpty() }
-        // Six at a time until one works (remembered for 30 seconds).
-        val freeCheck = LiveLinkChecker.firstWorking("kkfree:$slug", plain.take(12), { it.url }, { it.headers }, timeoutMillis = 7_000)
-        freeCheck.working?.let { return@withContext listOf(it) }
-        val fromAddons = runCatching { addonLinks(slug) }.getOrElse { if (it is CancellationException) throw it; emptyList() }
-        fromAddons + freeCheck.ordered + plain.drop(12) + needHeaders
+            .map { KkPlayableSource(it.url, it.headers, FREE_ORIGIN, it.title) }
+        val fromAddons = runCatching { addonLinks(slug, core?.name) }.getOrElse { if (it is CancellationException) throw it; emptyList() }
+        (free + fromAddons).distinctBy { it.url }
     }
 
-    private fun qualityOf(source: AddonStreamSource): Int =
-        maxOf(source.qualityValue, LiveLinkChecker.advertisedHeight(source.label))
+    /**
+     * Playable links for the channel, the one to play first. The viewer's pick from the source list
+     * when it's still there (and hasn't just dropped); otherwise iptv-org and add-on links are tested
+     * together: ⚡ first, then HD by advertised resolution, unknown after HD, SD last, six at a time,
+     * and of a batch's links that play, the sharpest measured picture wins.
+     */
+    suspend fun resolve(slug: String, @Suppress("UNUSED_PARAMETER") skipFree: Boolean = false): List<AddonStreamSource> =
+        withContext(Dispatchers.Default) {
+            val all = sources(slug)
+            if (all.isEmpty()) return@withContext emptyList()
+            KkSourcePins.get(slug)?.let { pinned ->
+                all.firstOrNull { it.url == pinned }
+                    ?.takeUnless { LiveLinkChecker.isRecentlyFailed(it.url, it.headers) }
+                    ?.let { pick -> return@withContext (listOf(pick) + all.filter { it !== pick }).map { it.toStream() } }
+            }
+            LiveLinkChecker.pickSharpest("kklive:$slug", all, { it.url }, { it.headers }, { it.label }).ordered.map { it.toStream() }
+        }
 
-    /** The add-on links for the channel, working ones first. */
-    private suspend fun addonLinks(slug: String): List<AddonStreamSource> = withContext(Dispatchers.Default) {
+    private fun KkPlayableSource.toStream() = AddonStreamSource(
+        url = url, headers = headers,
+        label = (if (origin == FREE_ORIGIN) FREE_LABEL else "$origin · ") + label,
+        qualityValue = LiveLinkChecker.advertisedHeight(label),
+    )
+
+    /**
+     * The add-on links for the channel: up to 12 of its add-on entries (each add-on's first entry
+     * before anyone's extras), plus a live search of each add-on's searchable channel lists by name.
+     */
+    private suspend fun addonLinks(slug: String, lineupName: String?): List<KkPlayableSource> = withContext(Dispatchers.Default) {
         val addonsNow = activeAddons()
         val keyNow = addonsKey(addonsNow)
         val known = if (haveListFor(keyNow)) channels() else scan(addonsNow, keyNow)
-        val channel = known.firstOrNull { it.slug == slug && it.sources.isNotEmpty() }
-            ?: return@withContext emptyList()
-        val addons = activeAddons().associateBy { it.baseUrl.trimEnd('/') }
-        val candidates = coroutineScope {
-            channel.sources.distinctBy { it.type to it.id }.take(6).map { source ->
+        val channel = known.firstOrNull { it.slug == slug }
+        val name = lineupName ?: channel?.name ?: return@withContext emptyList()
+        val swept = channel?.sources.orEmpty()
+        val searched = runCatching { searchSources(addonsNow, name) }.getOrElse { if (it is CancellationException) throw it; emptyList() }
+        val merged = (swept + searched).distinctBy { Triple(it.addonBaseUrl.trimEnd('/'), it.type, it.id) }
+        if (merged.isEmpty()) return@withContext emptyList()
+        // Spread across add-ons: each add-on's first entries before anyone's extras.
+        val seen = HashMap<String, Int>()
+        val picked = merged.map { it to seen.merge(it.addonBaseUrl, 1, Int::plus)!! }
+            .sortedBy { it.second }.map { it.first }.take(12)
+        val addons = addonsNow.associateBy { it.baseUrl.trimEnd('/') }
+        coroutineScope {
+            picked.map { source ->
                 async {
                     val addon = addons[source.addonBaseUrl.trimEnd('/')] ?: return@async emptyList()
-                    val result = withTimeoutOrNull(20_000) {
+                    val result = withTimeoutOrNull(12_000) {
                         runCatching { streamRepository.getStreamsFromAddon(addon, source.type, source.id) }
                             .getOrElse { if (it is CancellationException) throw it; null }
                     }
                     (result as? NetworkResult.Success)?.data.orEmpty().mapNotNull { stream ->
                         val url = stream.url?.takeIf { it.startsWith("http", ignoreCase = true) } ?: return@mapNotNull null
                         if (stream.infoHash != null || stream.externalUrl != null) return@mapNotNull null
-                        rank(addon) to AddonStreamSource(
+                        rank(addon) to KkPlayableSource(
                             url = url,
                             headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty(),
-                            label = "${addon.displayName} · ${stream.name ?: stream.title ?: "Source"}",
-                            qualityValue = stream.qualityValue,
+                            origin = addon.displayName,
+                            label = listOfNotNull(stream.name, stream.title, stream.description).joinToString(" ").replace(Regex("\\s+"), " ").trim()
+                                .ifBlank { "Source" },
                         )
                     }
                 }
             }.awaitAll().flatten()
-        }
-            // Highest quality first (premium add-ons first among equals), like reelhumann's Sports Hub.
-            .sortedWith(compareByDescending<Pair<Int, AddonStreamSource>> { qualityOf(it.second) }.thenBy { it.first })
-            .map { it.second }.distinctBy { it.url }
-        if (candidates.isEmpty()) return@withContext emptyList()
-        // Six at a time until one works; it goes first (remembered for 30 seconds).
-        LiveLinkChecker.firstWorking("kkaddon:$slug", candidates, { it.url }, { it.headers }).ordered
+        }.sortedBy { it.first }.map { it.second }.distinctBy { it.url }
+    }
+
+    /** Asks each add-on's searchable live channel lists for [name] (6 s each); keeps results that are this channel. */
+    private suspend fun searchSources(addons: List<Addon>, name: String): List<KkChannelSource> = coroutineScope {
+        val want = kkKey(name)
+        addons.flatMap { addon ->
+            addon.catalogs.filter { catalog ->
+                catalog.apiType.lowercase() in liveTypes &&
+                    catalog.extra.any { it.name == "search" } &&
+                    catalog.extra.none { it.isRequired && it.name !in setOf("search", "skip") } &&
+                    addon.resources.any { it.name == "stream" && (it.types.isEmpty() || catalog.apiType in it.types) }
+            }.take(2).map { catalog ->
+                async {
+                    val items = requests.withPermit {
+                        withTimeoutOrNull(6_000) {
+                            try {
+                                val response = catalogRepository.getCatalog(
+                                    addonBaseUrl = addon.baseUrl,
+                                    addonId = addon.id,
+                                    addonName = addon.displayName,
+                                    catalogId = catalog.id,
+                                    catalogName = catalog.name,
+                                    type = catalog.apiType,
+                                    extraArgs = buildMap {
+                                        put("search", name)
+                                        if (catalog.extra.any { it.name == "skip" && it.isRequired }) put("skip", "0")
+                                    },
+                                ).first { it !is NetworkResult.Loading }
+                                (response as? NetworkResult.Success)?.data?.items
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                        }
+                    }.orEmpty()
+                    items.asSequence()
+                        .filter { SportsAddonCatalogs.supportsStream(addon, it.apiType, it.id) }
+                        .filter { !SportsChannelMatcher.isSlot(it.name) && !isForeignFeed(it.name) }
+                        .filter { item ->
+                            val cleaned = clean(item.name)?.first ?: return@filter false
+                            if (otherCountry.containsMatchIn(cleaned) || foreignText.containsMatchIn(item.name)) return@filter false
+                            KkCoreLineup.match(cleaned)?.let { kkKey(it.name) == want } ?: (kkKey(cleaned) == want)
+                        }
+                        .take(8)
+                        .map { KkChannelSource(addon.baseUrl, addon.displayName, it.apiType, it.id, it.name) }
+                        .toList()
+                }
+            }
+        }.awaitAll().flatten()
     }
 
     companion object {
@@ -400,6 +490,8 @@ class KkLiveChannels @Inject constructor(
         const val PLAYLIST_NAME = "Kable Killers"
         /** Label of the free iptv-org links (the player falls back to the add-ons when one won't play). */
         const val FREE_LABEL = "Free TV · "
+        /** Where the free iptv-org links come from, as the source list shows it. */
+        const val FREE_ORIGIN = "iptv-org"
         private const val CHANNEL_PREFIX = "$BASE/ch/"
         /** How old the channel list can get before it's scanned again in the background. */
         private const val TTL_MILLIS = 6 * 60 * 60_000L

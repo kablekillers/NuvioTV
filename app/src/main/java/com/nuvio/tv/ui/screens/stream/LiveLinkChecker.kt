@@ -169,6 +169,74 @@ internal object LiveLinkChecker {
         FirstWorking(found, listOfNotNull(found) + rest + dead)
     }
 
+    // ---- Live TV: dropped links, measured picture, sharpest pick ----
+
+    private const val FAILED_TTL_MILLIS = 120_000L
+    private val failed = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val measured = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val streamInfRes = Regex("""RESOLUTION=\d+x(\d+)""", RegexOption.IGNORE_CASE)
+
+    private fun keyOf(url: String, headers: Map<String, String>) =
+        url + "|" + headers.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }.entries.sortedBy { it.key }.joinToString()
+
+    /** The add-on marks its best links with ⚡ (PenguPlay: "the theoretical best to use"). */
+    fun isBolt(vararg labels: String?): Boolean = labels.any { it?.contains('\u26A1') == true }
+
+    /** A link that dropped while playing: skipped for two minutes so the next best one is used. */
+    fun markFailed(url: String, headers: Map<String, String>) {
+        failed[keyOf(url, headers)] = System.currentTimeMillis()
+    }
+
+    fun isRecentlyFailed(url: String, headers: Map<String, String>): Boolean =
+        failed[keyOf(url, headers)]?.let { System.currentTimeMillis() - it < FAILED_TTL_MILLIS } ?: false
+
+    /** The best picture height a tested link's HLS master listed (RESOLUTION=…x1080), or null. */
+    fun measuredHeight(url: String, headers: Map<String, String>): Int? = measured[keyOf(url, headers)]
+
+    /**
+     * Live TV's pick: ⚡ links first, then HD by advertised resolution, links that don't say after HD
+     * and SD last; links that just dropped are left out. Six at a time; of the links in a batch that
+     * play, the sharpest measured one wins. Returns all of them, that one first.
+     */
+    suspend fun <T> pickSharpest(
+        cacheKey: String,
+        items: List<T>,
+        url: (T) -> String,
+        headers: (T) -> Map<String, String>,
+        label: (T) -> String,
+        timeoutMillis: Long = 7_000,
+    ): FirstWorking<T> = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope FirstWorking(null, items)
+        val (dropped, usable) = items.partition { isRecentlyFailed(url(it), headers(it)) }
+        val order = usable.sortedByDescending {
+            val h = advertisedHeight(label(it))
+            (if (isBolt(label(it))) 100_000 else 0) + (if (h == 0) 600 else h)
+        }
+        firstWorkingCache[cacheKey]?.let { (winner, at) ->
+            if (System.currentTimeMillis() - at < TTL_MILLIS) {
+                val hit = order.firstOrNull { url(it) == winner }
+                if (hit != null) return@coroutineScope FirstWorking(hit, listOf(hit) + order.filter { it !== hit } + dropped)
+            }
+        }
+        val dead = mutableListOf<T>()
+        var winner: T? = null
+        for (batch in order.take(MAX_PROBES).chunked(BATCH)) {
+            val answers = batch.map { item ->
+                async { item to withTimeoutOrNull(timeoutMillis) { runCatching { probe(url(item), headers(item)) }.getOrNull() } }
+            }.awaitAll()
+            dead += answers.filter { it.second == false }.map { it.first }
+            val playing = answers.filter { it.second == true }.map { it.first }
+            if (playing.isNotEmpty()) {
+                winner = playing.maxBy { measuredHeight(url(it), headers(it))?.takeIf { h -> h > 0 } ?: advertisedHeight(label(it)) }
+                break
+            }
+        }
+        val found = winner
+        if (found != null) firstWorkingCache[cacheKey] = url(found) to System.currentTimeMillis()
+        val rest = order.filter { it !== found && it !in dead }
+        FirstWorking(found, listOfNotNull(found) + rest + dead + dropped)
+    }
+
     /** [working]: the link that answered (null when none did); [ordered]: all of them, that one first. */
     data class FirstWorking<T>(val working: T?, val ordered: List<T>)
 
@@ -198,6 +266,9 @@ internal object LiveLinkChecker {
                 val text = first.body.decodeToString()
                 if (text.trimStart().startsWith("#EXTM3U")) {
                     val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                    // The sharpest picture the master lists, for the Live TV source list.
+                    streamInfRes.findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
+                        ?.let { measured[keyOf(url, headers)] = it }
                     val variantIndex = lines.indexOfFirst { it.startsWith("#EXT-X-STREAM-INF") }
                     val variant = if (variantIndex >= 0) lines.drop(variantIndex + 1).firstOrNull { !it.startsWith("#") } else null
                     if (variant != null) {
