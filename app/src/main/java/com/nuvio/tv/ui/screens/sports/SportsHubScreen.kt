@@ -648,7 +648,7 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
             if (gameListsReady) LaunchedEffect(Unit) { closeDetails() }
         } else {
             LaunchedEffect(selected.id) { streamsViewModel.lookup(selected) }
-            GameDetailsDialog(selected, repository, streamsViewModel.matches, streamsViewModel.browse, streamsViewModel.diagnostics, streamsViewModel.loading, streamsViewModel.error, streamsViewModel.progress, { streamsViewModel.keyOf(it) in streamsViewModel.working }, onOpenStream = { match -> onOpenStream(match) }, onAddMultiview = { match -> multiviewPending = selected.title; multiviewViewModel.search(match); closeDetails() }, onDismiss = closeDetails)
+            GameDetailsDialog(selected, repository, streamsViewModel.matches, streamsViewModel.browse, streamsViewModel.diagnostics, streamsViewModel.loading, streamsViewModel.error, streamsViewModel.progress, { SportsLinkVerifier.isWorking(it) }, onOpenStream = { match -> onOpenStream(match) }, onAddMultiview = { match -> multiviewPending = selected.title; multiviewViewModel.search(match); closeDetails() }, onDismiss = closeDetails)
         }
     }
 

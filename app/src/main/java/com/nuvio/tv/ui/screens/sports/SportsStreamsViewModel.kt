@@ -63,72 +63,28 @@ class SportsStreamsViewModel @Inject constructor(
     /** Add-ons searched so far for this game (done, total); null when not searching. */
     var progress by androidx.compose.runtime.mutableStateOf<Pair<Int, Int>?>(null)
         private set
-    /** Links that were checked and play (⚡ Working). */
-    var working by androidx.compose.runtime.mutableStateOf<Set<String>>(emptySet())
-        private set
-    private var job: Job? = null
     private var verifyJob: Job? = null
 
-    /** The key [working] uses for a link. */
-    fun keyOf(match: SportsCatalogMatch): String = match.addon.baseUrl + "|" + match.contentType + "|" + match.streamId
-
-    /** Both teams' names in the title: a real game link, not a channel or a guess. */
-    private fun namesTeams(match: SportsCatalogMatch) = match.score >= 50
-
-    /** Checked-and-working links that name both teams go to the top; the rest keep their order. */
-    private fun prioritized(list: List<SportsCatalogMatch>): List<SportsCatalogMatch> {
-        val ok = working
-        val (top, rest) = list.partition { namesTeams(it) && keyOf(it) in ok }
-        return top + rest
-    }
+    /** Checked-and-working links first; the rest keep their order (premium add-ons first). */
+    private fun prioritized(list: List<SportsCatalogMatch>): List<SportsCatalogMatch> = SportsLinkVerifier.ordered(list)
 
     /**
-     * Checks the game links that name both teams (up to 12): gets each one's streams and tests them
-     * highest quality first, six at a time, until one plays. Those links get ⚡ Working and move up.
+     * After the search: tests the links naming both teams (up to 12), then the channel links (up to 18),
+     * best quality first, six at a time, stopping at the first that plays. Working links move up.
      */
     private fun verify(eventId: String, list: List<SportsCatalogMatch>) {
         verifyJob?.cancel()
-        val candidates = list.filter(::namesTeams).filter { keyOf(it) !in working }.take(12)
-        if (candidates.isEmpty()) return
         verifyJob = viewModelScope.launch {
-            candidates.chunked(6).forEach { batch ->
-                val found = batch.map { match ->
-                    async {
-                        val result = kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                            runCatching { streamRepository.getStreamsFromAddon(match.addon, match.contentType, match.streamId) }.getOrNull()
-                        }
-                        val streams = (result as? com.nuvio.tv.core.network.NetworkResult.Success)?.data.orEmpty()
-                            .filter { it.infoHash == null && it.externalUrl == null && it.url?.startsWith("http", ignoreCase = true) == true }
-                            .sortedByDescending { maxOf(it.qualityValue, com.nuvio.tv.ui.screens.stream.LiveLinkChecker.advertisedHeight(it.name, it.title, it.description)) }
-                        val check = com.nuvio.tv.ui.screens.stream.LiveLinkChecker.firstWorking(
-                            "hub:" + keyOf(match), streams, { it.url.orEmpty() },
-                            { it.behaviorHints?.proxyHeaders?.request.orEmpty() }
-                        )
-                        match.takeIf { check.working != null }
-                    }
-                }.awaitAll().filterNotNull()
-                if (loadedEventId != eventId) return@launch
-                if (found.isNotEmpty()) {
-                    working = working + found.map(::keyOf)
-                    matches = prioritized(matches)
-                }
-            }
+            runCatching { SportsLinkVerifier.verify(streamRepository, list.filter { it.score >= 50 }, max = 12) }
+            if (loadedEventId == eventId) matches = prioritized(matches)
+            runCatching { SportsLinkVerifier.verify(streamRepository, list.filter { it.score < 50 }, max = 18) }
+            if (loadedEventId == eventId) matches = prioritized(matches)
         }
     }
-    private var loadedEventId: String? = null
 
-    suspend fun browseLeague(league: SportsLeague, events: List<SportsEvent>, replays: Boolean): List<SportsCatalogMatch> =
-        discovery.discoverLeague(league, events, replays)
-
-    suspend fun findNflChannels(): List<SportsCatalogMatch> = discovery.findNflChannels()
-
-    fun cachedNflChannels(): List<SportsCatalogMatch>? = discovery.cachedNflChannels()
-
-    fun cachedUsChannels(): List<SportsTvChannel>? = liveTv.peekChannels()
-    suspend fun usChannels(): List<SportsTvChannel> = liveTv.usChannels()
-    fun cachedLiveEvents(): List<SportsLiveEvent>? = liveTv.peekEvents()
-    suspend fun liveEvents(): List<SportsLiveEvent> = liveTv.liveEvents()
-    suspend fun searchAddons(query: String): List<SportsCatalogMatch> = hubSearch.addons(query)
+    /** Tests a card's links (US Channels, Live Events, NFL Channels, search). */
+    suspend fun testLinks(list: List<SportsCatalogMatch>, max: Int) =
+        runCatching { SportsLinkVerifier.verify(streamRepository, list, max) }
 
     fun lookup(event: SportsEvent) {
         // Coming back from the stream picker re-opens the same game: keep what we found.

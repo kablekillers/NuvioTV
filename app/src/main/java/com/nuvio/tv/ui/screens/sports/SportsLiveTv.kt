@@ -39,7 +39,12 @@ class SportsLiveTv @Inject constructor(
         addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
 
     private fun liveCatalogs(addon: Addon, label: Regex): List<CatalogDescriptor> =
-        addon.catalogs.filter { catalog ->
+        // PenguPlay: only its event lists, or its two clean channel lists, never its ~190 groups.
+        if (SportsAddonCatalogs.isPenguPlay(addon)) {
+            val ids = if (label === eventLabel) SportsAddonCatalogs.penguEventLists
+            else SportsAddonCatalogs.penguChannelLists.take(2)
+            ids.mapNotNull { id -> addon.catalogs.firstOrNull { it.id == id } }
+        } else addon.catalogs.filter { catalog ->
             val text = "${catalog.id} ${catalog.name}"
             catalog.apiType in liveTypes && !replayLabel.containsMatchIn(text) && label.containsMatchIn(text) &&
                 addon.resources.any { it.name == "stream" && (it.types.isEmpty() || catalog.apiType in it.types) }

@@ -436,7 +436,9 @@ fun StreamScreen(
                 .sortedByDescending {
                     com.nuvio.tv.core.links.LinkMemory.score(uiState.videoId, uiState.title, it.addonName, it.name ?: it.addonName)
                 }
-                // Links that were tested and play (✓ Verified) at the very top.
+                // ⚡ links (the add-on's own best pick) next, and links that were tested and play
+                // (✓ Verified) at the very top.
+                .sortedByDescending { it.name.orEmpty().contains('⚡') || it.title.orEmpty().contains('⚡') || it.description.orEmpty().contains('⚡') }
                 .sortedByDescending { LiveLinkChecker.health(it) == LinkHealth.Verified }
             // Content overlay
             Row(

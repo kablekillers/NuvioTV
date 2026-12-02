@@ -16,6 +16,66 @@ object SportsAddonCatalogs {
     private const val FREE_SPORTS_STREAMS = "community.sports.fly"
     const val NUVIO_LIVE = "community.nuvio.live-sports"
     const val STREMVERSE = "com.stremverse.org"
+    const val PENGUPLAY = "com.penguplay"
+    private const val PENGU_CHANNELS = "pp-live-channels"
+
+    /**
+     * PenguPlay (with Live TV on) lists ~190 channel groups. Only its fixture lists are used:
+     * the league's own list, the sport's list and Live Now, plus its channel list searched by the
+     * game's networks (ESPN, NBA TV…) — never the PPV, team, "RAW 60fps" or category groups.
+     */
+    private fun penguPlayRoutes(addon: Addon, league: SportsLeague, replays: Boolean): List<CatalogDescriptor> {
+        if (replays) return emptyList()
+        val leagueLists = when (league) {
+            SportsLeague.NFL -> listOf("nfl")
+            SportsLeague.COLLEGE_FOOTBALL -> listOf("cfb")
+            SportsLeague.NBA -> listOf("nba")
+            SportsLeague.WNBA -> listOf("wnba")
+            SportsLeague.COLLEGE_BASKETBALL -> listOf("cbb")
+            SportsLeague.MLB -> listOf("mlb")
+            SportsLeague.COLLEGE_BASEBALL -> listOf("college-baseball")
+            SportsLeague.NHL -> listOf("nhl")
+            SportsLeague.COLLEGE_HOCKEY -> listOf("college-hockey")
+            SportsLeague.MLS -> listOf("mls")
+            SportsLeague.TENNIS -> listOf("atp", "wta")
+            SportsLeague.FORMULA_1 -> listOf("f1")
+            SportsLeague.NASCAR -> listOf("nascar")
+            SportsLeague.INDYCAR -> listOf("indycar")
+            SportsLeague.UFC -> listOf("ufc")
+            SportsLeague.PGA -> listOf("pga")
+            else -> emptyList()
+        }.map { "pp-live-league-$it" }
+        val sportList = when (league.catalogSport) {
+            "american_football" -> "pp-live-american_football"
+            "basketball" -> "pp-live-basketball"
+            "baseball" -> "pp-live-baseball"
+            "hockey" -> "pp-live-hockey"
+            "football" -> "pp-live-football"
+            "tennis" -> "pp-live-tennis"
+            "motor_sports" -> "pp-live-motorsport"
+            "fight" -> "pp-live-mma"
+            "golf" -> "pp-live-golf"
+            else -> null
+        }
+        val wanted = leagueLists + listOfNotNull(sportList, "pp-live-live-now", PENGU_CHANNELS)
+        return addon.catalogs.filter { it.id in wanted }
+    }
+
+    fun isPenguPlay(addon: Addon): Boolean = providerId(addon) == PENGUPLAY
+
+    /** PenguPlay's clean channel lists (its PenguTV groups and the US lists), for Live TV. */
+    val penguChannelLists = listOf(
+        "pp-live-pengutv-sports", "pp-live-network-us", "pp-live-pengutv-entertainment", "pp-live-pengutv-news",
+        "pp-live-pengutv-kids", "pp-live-pengutv-movies", "pp-live-pengutv-documentary", "pp-live-pengutv-lifestyle",
+        "pp-live-pengutv-music", "pp-live-country-us",
+    )
+
+    /** PenguPlay's lists of games happening now / soon. */
+    val penguEventLists = listOf("pp-live-live-now", "pp-live-upcoming")
+
+    /** Channel lists too big to read whole: searched by the game's networks instead. */
+    internal fun prefersSearch(catalog: CatalogDescriptor): Boolean =
+        catalog.id == PENGU_CHANNELS && catalog.extra.any { it.name == "search" }
 
     /**
      * Same routing as the Android mobile app: every league uses the expanded
@@ -28,6 +88,7 @@ object SportsAddonCatalogs {
         expanded: Boolean = true,
     ): List<CatalogDescriptor> {
         if (!addon.enabled) return emptyList()
+        if (providerId(addon) == PENGUPLAY) return penguPlayRoutes(addon, league, replays)
         val routed = if (expanded) expandedRoutes(addon, league, replays) else curatedRoutes(addon, league, replays)
         return (routed + channelAndHighlightCatalogs(addon, league, replays)).distinct()
     }
@@ -35,7 +96,11 @@ object SportsAddonCatalogs {
     /** Custom StremVerse manifests (MediaFlow / subscriber token) may not keep the stock ID. */
     private fun providerId(addon: Addon): String {
         val identity = (addon.id + " " + addon.name).lowercase().filter(Char::isLetterOrDigit)
-        return if ("stremverse" in identity) STREMVERSE else addon.id
+        return when {
+            "stremverse" in identity -> STREMVERSE
+            "penguplay" in identity -> PENGUPLAY
+            else -> addon.id
+        }
     }
 
     private val highlightCatalog = Regex("""highlights?""", RegexOption.IGNORE_CASE)
@@ -139,18 +204,21 @@ object SportsAddonCatalogs {
     /** Words that name a league's sport, for add-ons with their own catalog IDs (Plavio, CNCBridge, US TV…). */
     internal fun sportTerms(league: SportsLeague): List<String> = when (league.catalogSport) {
         "american_football" -> if (league == SportsLeague.COLLEGE_FOOTBALL) {
-            listOf("college football", "ncaa football", "ncaaf", "cfb")
+            listOf("college football", "ncaa football", "ncaaf", "cfb", "fbs", "fcs", "bowl games", "college sports", "ncaa sports")
         } else listOf("nfl", "american football", "redzone")
         "basketball" -> when (league) {
             SportsLeague.NBA -> listOf("nba", "basketball")
             SportsLeague.WNBA -> listOf("wnba", "basketball")
-            else -> listOf("ncaa basketball", "college basketball", "ncaab", "ncaam", "ncaaw", "basketball")
+            else -> listOf(
+                "ncaa basketball", "college basketball", "ncaab", "ncaam", "ncaaw", "cbb", "wcbb", "march madness",
+                "mens college basketball", "womens college basketball", "college sports", "ncaa sports", "basketball",
+            )
         }
         "baseball" -> if (league == SportsLeague.COLLEGE_BASEBALL) {
-            listOf("college baseball", "ncaa baseball", "baseball")
+            listOf("college baseball", "ncaa baseball", "college world series", "college softball", "ncaa softball", "college sports", "ncaa sports", "baseball")
         } else listOf("mlb", "baseball")
         "hockey" -> if (league == SportsLeague.COLLEGE_HOCKEY) {
-            listOf("college hockey", "ncaa hockey", "hockey")
+            listOf("college hockey", "ncaa hockey", "frozen four", "college sports", "ncaa sports", "hockey")
         } else listOf("nhl", "hockey", "ice hockey")
         "fight" -> listOf("ufc", "mma", "boxing", "fight", "fights", "combat", "ppv")
         "wrestling" -> listOf("wwe", "wrestling", "raw", "smackdown", "nxt")
@@ -163,7 +231,7 @@ object SportsAddonCatalogs {
             else -> listOf("racing")
         }
         "football" -> listOf("mls", "major league soccer", "soccer")
-        "volleyball" -> listOf("volleyball", "ncaa volleyball")
+        "volleyball" -> listOf("volleyball", "ncaa volleyball", "college volleyball", "college sports", "ncaa sports")
         else -> emptyList()
     }
 

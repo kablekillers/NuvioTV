@@ -82,11 +82,19 @@ internal object SportsEventMatcher {
         }
     }
 
+    /** Words shared by many teams' names (cities, "state"…) — never enough on their own. */
+    private val placeWords = setOf(
+        "los", "angeles", "la", "new", "york", "ny", "city", "san", "st", "saint", "louis", "bay", "north", "south",
+        "east", "west", "united", "fc", "sc", "club", "de", "the", "of",
+    )
+
     private fun scoreTitle(event: MatchEvent, title: Set<String>): Int {
         event.sides?.let { (first, second) ->
             val a = first.count { it in title }
             val b = second.count { it in title }
             if (a == 0 || b == 0) return 0
+            // City words alone aren't a team: "Los Angeles FC vs St. Louis City" is not Chiefs at Rams.
+            if (first.none { it in title && it !in placeWords } || second.none { it in title && it !in placeWords }) return 0
             return 50 + (a * 10) + (b * 10)
         }
         if (event.title.size < 2) return 0

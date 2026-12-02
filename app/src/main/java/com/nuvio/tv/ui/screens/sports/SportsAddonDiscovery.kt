@@ -98,8 +98,11 @@ class SportsAddonDiscovery @Inject constructor(
                 if (required.any { it.name !in setOf("search", "genre", "skip") }) return@mapNotNull null
                 val genres = SportsAddonCatalogs.genreValues(catalog, league)
                 if (genres.isEmpty()) return@mapNotNull null
-                val searchRequired = required.any { it.name == "search" }
-                val searchTerms: List<String?> = if (searchRequired) {
+                val searchRequired = required.any { it.name == "search" } || SportsAddonCatalogs.prefersSearch(catalog)
+                val searchTerms: List<String?> = if (SportsAddonCatalogs.prefersSearch(catalog)) {
+                    // Thousands of channels (PenguPlay): ask only for the game's networks and the league's channels.
+                    (channelQueries + SportsChannelMatcher.leagueChannelNames(league)).distinct()
+                } else if (searchRequired) {
                     // Unlisted live TV add-ons are only asked for the networks, not every team.
                     if (listed) (deepQueries + channelQueries).distinct() else channelQueries
                 } else listOf(null)
@@ -215,7 +218,9 @@ class SportsAddonDiscovery @Inject constructor(
      * within each; then links that worked here before move to the top (Remember what works).
      */
     private fun ranked(matches: List<SportsCatalogMatch>): List<SportsCatalogMatch> =
-        matches.sortedWith(compareBy({ it.priority() }, { -it.score }))
+        // Foreign feeds, empty "no event" slots and single scheduled programs stay off game pages.
+        matches.filterNot { isForeignFeed(it.title) || (it.score < 50 && SportsChannelMatcher.isSlot(it.title)) }
+            .sortedWith(compareBy({ it.priority() }, { -it.score }))
             .distinctBy { it.identity() }
             .sortedByDescending { com.nuvio.tv.core.links.LinkMemory.score(it.streamId, it.title, it.addon.displayName) }
 
@@ -317,7 +322,9 @@ class SportsAddonDiscovery @Inject constructor(
         val addons = addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
         val limit = Semaphore(8)
         val requests = addons.flatMap { addon ->
-            addon.catalogs.filter { catalog ->
+            // PenguPlay: search its channel list instead of reading its first ten groups.
+            (if (SportsAddonCatalogs.isPenguPlay(addon)) addon.catalogs.filter { SportsAddonCatalogs.prefersSearch(it) }
+            else addon.catalogs).filter { catalog ->
                 val label = "${catalog.id} ${catalog.name}"
                 catalog.apiType in setOf("tv", "sport", "sports", "channel", "livetv", "live-tv", "live_tv") &&
                     !Regex("replays?|highlights?|recaps?", RegexOption.IGNORE_CASE).containsMatchIn(label) &&
@@ -329,7 +336,7 @@ class SportsAddonDiscovery @Inject constructor(
                 if (required.any { it.name !in setOf("search", "genre", "skip") }) return@mapNotNull null
                 val genres = SportsAddonCatalogs.genreValues(catalog, SportsLeague.NFL)
                 if (genres.isEmpty()) return@mapNotNull null
-                val queries: List<String?> = if (required.any { it.name == "search" }) {
+                val queries: List<String?> = if (required.any { it.name == "search" } || SportsAddonCatalogs.prefersSearch(catalog)) {
                     listOf("NFL", "NFL Network", "NFL RedZone", "RedZone", "Football")
                 } else listOf(null)
                 val skip = if (required.any { it.name == "skip" }) 0 else null
@@ -356,10 +363,11 @@ class SportsAddonDiscovery @Inject constructor(
                 { it.priority() },
                 { it.addon.displayName },
             ))
-            .take(20)
+            .filterNot { isForeignFeed(it.title) || SportsChannelMatcher.isSlot(it.title) }
+            .take(80)
     }
 
-    private fun nflChannelLabel(title: String): String? {
+    internal fun nflChannelLabel(title: String): String? {
         if (Regex("replay|highlight|recap|condensed", RegexOption.IGNORE_CASE).containsMatchIn(title)) return null
         val normalized = title.lowercase().replace(Regex("[^a-z0-9]"), "")
         return when {

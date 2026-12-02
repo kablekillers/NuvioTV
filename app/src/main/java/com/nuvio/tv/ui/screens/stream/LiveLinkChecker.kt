@@ -91,7 +91,10 @@ internal object LiveLinkChecker {
         val testable = streams.filter { key(it) != null }.distinctBy { key(it) }
         // A link that just answered is still fresh: nothing to do.
         if (testable.any { s -> key(s)?.let { results[it] }?.let { it.first == LinkHealth.Verified && time - it.second < TTL_MILLIS } == true }) return
-        val todo = testable.filterNot(fresh).sortedByDescending(::heightOf)
+        val todo = testable.filterNot(fresh).sortedWith(
+            compareByDescending<Stream> { listOf(it.name, it.title, it.description).any { l -> l?.contains('⚡') == true } }
+                .thenByDescending(::heightOf)
+        )
         if (todo.isEmpty()) return
         todo.take(MAX_PROBES).forEach { results[key(it)!!] = LinkHealth.Checking to time }
         scope.launch {
