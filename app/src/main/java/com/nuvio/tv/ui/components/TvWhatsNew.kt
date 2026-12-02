@@ -58,6 +58,15 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.18" to listOf(
+            "Sports Hub: team logos on every game card, a search progress bar, and links that were tested and play marked ✓ Verified at the top.",
+            "Faster sports links: the best-quality links are checked first, and the first one that works is used.",
+            "Live TV: new Sports page (🏈 at the top of the guide) with scores and which channels show each game.",
+            "Trailers from IMDb first, and trailer previews on cards.",
+            "Subtitles while muted, and hold Down in the player to turn subtitles on or off.",
+            "Install Apps shows every app from the Kable Killers store. New Picked for you row and Send a report in Settings › About.",
+            "More work on Music closing the app on some Fire TV sticks.",
+        ),
         "1.1.17" to listOf(
             "Fixed: the app closing a few seconds after opening on some TVs after the 1.1.16 update. Your Continue Watching stays put.",
         ),
