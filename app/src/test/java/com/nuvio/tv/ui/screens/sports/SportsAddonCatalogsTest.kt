@@ -14,7 +14,6 @@ class SportsAddonCatalogsTest {
         val providers = listOf(
             addon("org.nebulastreams.sports", "Nebula Sports", catalog("events", "sports")),
             addon("example.pencari", "Pencari Sports", catalog("live", "tv")),
-            addon("com.penguplay", "PenguPlay", catalog("live-tv", "channel")),
             addon("com.sleeyax.dlive-addon", "Tennis Channel", catalog("dlive_catalog", "tv", "Tennis")),
         )
 
@@ -24,6 +23,21 @@ class SportsAddonCatalogsTest {
             assertEquals(addon.catalogs.single().id, route.id)
             assertTrue(SportsAddonCatalogs.routes(addon.copy(enabled = false), SportsLeague.NBA).isEmpty())
         }
+    }
+
+    @Test
+    fun penguPlayUsesItsCuratedListsOnly() {
+        val addon = addon(
+            "com.penguplay", "PenguPlay",
+            catalog("pp-live-league-nba", "tv"), catalog("pp-live-basketball", "tv"),
+            catalog("pp-live-live-now", "tv"), catalog("pp-live-channels", "tv"),
+            catalog("pp-live-ppv", "tv"), catalog("pp-live-league-nfl", "tv"),
+        )
+        val ids = SportsAddonCatalogs.routes(addon, SportsLeague.NBA).map { it.id }
+        assertTrue("pp-live-league-nba" in ids)
+        assertTrue("pp-live-ppv" !in ids)
+        assertTrue("pp-live-league-nfl" !in ids)
+        assertTrue(SportsAddonCatalogs.routes(addon, SportsLeague.NBA, replays = true).isEmpty())
     }
 
     @Test
