@@ -66,7 +66,7 @@ jobs:
           grep -qx 'Number of signers: 1' "$RUNNER_TEMP/signature.txt"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -q "name='com.kablekillers.tv'" "$RUNNER_TEMP/badging.txt"
-          grep -q "versionCode='1088'" "$RUNNER_TEMP/badging.txt"
+          grep -q "versionCode='1089'" "$RUNNER_TEMP/badging.txt"
           grep -q "versionName='1.1.19'" "$RUNNER_TEMP/badging.txt"
           if grep -q 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           mkdir -p candidate
@@ -108,7 +108,7 @@ jobs:
             test "$cert" = "$reference"
             "$build_tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/final-badging.txt"
             grep -Fq "name='com.kablekillers.tv'" "$RUNNER_TEMP/final-badging.txt"
-            grep -Fq "versionCode='1088'" "$RUNNER_TEMP/final-badging.txt"
+            grep -Fq "versionCode='1089'" "$RUNNER_TEMP/final-badging.txt"
             grep -Fq "versionName='1.1.19'" "$RUNNER_TEMP/final-badging.txt"
             if grep -q '^application-debuggable' "$RUNNER_TEMP/final-badging.txt"; then exit 1; fi
           done
