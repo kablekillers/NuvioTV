@@ -58,6 +58,13 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.19" to listOf(
+            "Sports Hub: links are tested before you pick. Up to six that play show under ⚡ Top Working, and the rest are combined into one card per add-on or channel.",
+            "NFL Channels: one card for NFL RedZone and one for NFL Network, with every add-on's links inside.",
+            "PenguPlay sports lists, plus cleaner matching (no empty slots, ESPN+ or foreign feeds on game pages).",
+            "Live TV: hold OK on a channel in the guide to see its Sources. Each link shows its add-on and real picture quality, and the one you pick is kept for that channel.",
+            "Live TV picks the sharpest working link from all sources, and a channel that drops reopens on another link by itself.",
+        ),
         "1.1.18" to listOf(
             "Sports Hub: team logos on every game card, a search progress bar, and links that were tested and play marked ✓ Verified at the top.",
             "Faster sports links: the best-quality links are checked first, and the first one that works is used.",
