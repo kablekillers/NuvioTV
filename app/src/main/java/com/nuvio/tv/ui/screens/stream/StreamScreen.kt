@@ -436,6 +436,8 @@ fun StreamScreen(
                 .sortedByDescending {
                     com.nuvio.tv.core.links.LinkMemory.score(uiState.videoId, uiState.title, it.addonName, it.name ?: it.addonName)
                 }
+                // Links that were tested and play (✓ Verified) at the very top.
+                .sortedByDescending { LiveLinkChecker.health(it) == LinkHealth.Verified }
             // Content overlay
             Row(
                 modifier = Modifier.fillMaxSize()
@@ -1387,6 +1389,10 @@ private fun StreamCard(
                 }
             }
 
+            val verified = LiveLinkChecker.health(stream) == LinkHealth.Verified
+            if (verified && !showAddonLogo) {
+                Text("✓ Verified", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+            }
             if (showAddonLogo) {
                 Column(
                     horizontalAlignment = Alignment.End
@@ -1412,6 +1418,9 @@ private fun StreamCard(
                         color = NuvioTheme.extendedColors.textTertiary,
                         maxLines = 1
                     )
+                    if (verified) {
+                        Text("✓ Verified", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+                    }
                 }
             }
         }

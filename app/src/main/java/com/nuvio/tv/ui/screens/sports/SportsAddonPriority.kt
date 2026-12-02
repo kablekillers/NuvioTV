@@ -6,6 +6,12 @@ package com.nuvio.tv.ui.screens.sports
  * then every other add-on in its usual order.
  */
 internal object SportsAddonPriority {
+    /** Left out of the Sports Hub for now (owner's choice): Plavio Live. Still usable elsewhere in the app. */
+    private val hubHidden = Regex("plavio", RegexOption.IGNORE_CASE)
+
+    fun hiddenFromHub(addon: com.nuvio.tv.domain.model.Addon): Boolean =
+        hubHidden.containsMatchIn(listOf(addon.id, addon.name, addon.displayName, addon.baseUrl).joinToString(" "))
+
     fun rank(vararg names: String?): Int {
         val identity = names.filterNotNull().joinToString(" ").lowercase().filter(Char::isLetterOrDigit)
         return when {

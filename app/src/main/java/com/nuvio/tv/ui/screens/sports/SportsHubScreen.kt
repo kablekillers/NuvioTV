@@ -683,7 +683,8 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
                 // Same as Mobile: only links that answered the test are offered.
                 val allChoices = multiviewViewModel.choices
                 val health = allChoices.associate { it.id to (it.stream?.let(LiveLinkChecker::health) ?: LinkHealth.Ok) }
-                val working = allChoices.filter { health[it.id] == LinkHealth.Ok }
+                val working = allChoices.filter { health[it.id] == LinkHealth.Ok || health[it.id] == LinkHealth.Verified }
+                    .sortedByDescending { health[it.id] == LinkHealth.Verified }
                 val testing = allChoices.count { health[it.id] == LinkHealth.Checking }
                 val dead = allChoices.count { health[it.id] == LinkHealth.Dead }
                 if (allChoices.isNotEmpty()) {
@@ -1480,11 +1481,12 @@ private fun SourceRow(
             }
             Text(
                 buildString {
+                    // Badge first, so a long add-on name can't cut it off.
+                    if (working) append("✓ Verified  ·  ")
                     append(match.addon.displayName)
-                    if (working) append("  ·  ⚡ Working")
-                    else if (worked) append("  ·  ✓ Worked last time")
+                    if (!working && worked) append("  ·  ✓ Worked last time")
                 },
-                color = if (working || worked) CinemaGold.Soft else Muted,
+                color = if (working) Color(0xFF4ADE80) else if (worked) CinemaGold.Soft else Muted,
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1
             )
         }

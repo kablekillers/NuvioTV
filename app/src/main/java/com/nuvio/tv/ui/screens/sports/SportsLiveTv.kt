@@ -36,7 +36,7 @@ class SportsLiveTv @Inject constructor(
     private class Found(val match: SportsCatalogMatch, val item: MetaPreview, val catalogLabel: String)
 
     private suspend fun enabledAddons(): List<Addon> =
-        addonRepository.getInstalledAddons().first().filter { it.enabled }
+        addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
 
     private fun liveCatalogs(addon: Addon, label: Regex): List<CatalogDescriptor> =
         addon.catalogs.filter { catalog ->

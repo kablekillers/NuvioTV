@@ -19,7 +19,8 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.UnknownHostException
 
-internal enum class LinkHealth { Checking, Ok, Dead }
+/** Verified: the link was tested and plays. Ok: not clearly dead (unclear answers count as fine). */
+internal enum class LinkHealth { Checking, Verified, Ok, Dead }
 
 /**
  * Live sports / TV links are listed right away and tested in the background, highest quality
@@ -89,7 +90,7 @@ internal object LiveLinkChecker {
         }
         val testable = streams.filter { key(it) != null }.distinctBy { key(it) }
         // A link that just answered is still fresh: nothing to do.
-        if (testable.any { s -> key(s)?.let { results[it] }?.let { it.first == LinkHealth.Ok && time - it.second < TTL_MILLIS } == true }) return
+        if (testable.any { s -> key(s)?.let { results[it] }?.let { it.first == LinkHealth.Verified && time - it.second < TTL_MILLIS } == true }) return
         val todo = testable.filterNot(fresh).sortedByDescending(::heightOf)
         if (todo.isEmpty()) return
         todo.take(MAX_PROBES).forEach { results[key(it)!!] = LinkHealth.Checking to time }
@@ -115,7 +116,11 @@ internal object LiveLinkChecker {
                 withContext(Dispatchers.Main) {
                     val now = System.currentTimeMillis()
                     answers.forEach { (stream, answer) ->
-                        results[key(stream)!!] = (if (answer == false) LinkHealth.Dead else LinkHealth.Ok) to now
+                        results[key(stream)!!] = when (answer) {
+                            false -> LinkHealth.Dead
+                            true -> LinkHealth.Verified
+                            null -> LinkHealth.Ok
+                        } to now
                     }
                 }
                 if (answers.any { it.second == true }) stopped = true
