@@ -26,6 +26,10 @@ internal object SportsLinkVerifier {
     private val lanes = Semaphore(4)
     private val results = mutableStateMapOf<String, Pair<Boolean, Long>>()
 
+    /** Set by the Sports Hub's view model, so cards can test their own links. */
+    @Volatile
+    var repository: StreamRepository? = null
+
     private fun key(match: SportsCatalogMatch) = match.addon.baseUrl + "|" + match.contentType + "|" + match.streamId
 
     /** The last test said this link plays. */
@@ -48,6 +52,11 @@ internal object SportsLinkVerifier {
     )
 
     /** Tests up to [max] links of [matches], in order. */
+    suspend fun verify(matches: List<SportsCatalogMatch>, max: Int) {
+        val repo = repository ?: return
+        verify(repo, matches, max)
+    }
+
     suspend fun verify(repository: StreamRepository, matches: List<SportsCatalogMatch>, max: Int) = coroutineScope {
         matches.distinctBy(::key).take(max).map { match ->
             async(Dispatchers.Default) {

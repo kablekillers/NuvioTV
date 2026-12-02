@@ -505,9 +505,12 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
                         nflChannels == null -> InfoPanel("Searching installed add-ons for NFL Network and RedZone…")
                         nflChannels!!.isEmpty() -> InfoPanel("No NFL Network or NFL RedZone channels found in enabled add-ons.")
                         else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            nflChannels!!.forEach { match ->
-                                SourceRow(match, verified = true, onMultiview = { addToMultiview(match) }) { onOpenStream(match) }
-                            }
+                            // One card for NFL RedZone and one for NFL Network, every add-on's links inside.
+                            nflChannels!!.groupBy { streamsViewModel.nflChannelLabel(it.title) ?: "NFL Network" }
+                                .toList().sortedBy { if (it.first == "NFL RedZone") 0 else 1 }
+                                .forEach { (label, links) ->
+                                    GroupedSources(label, links, onOpenStream, addToMultiview, testLimit = 18)
+                                }
                         }
                     }
                 }
@@ -1296,8 +1299,27 @@ private fun GameDetailsDialog(event: SportsEvent, repository: SportsEventReposit
                                     }
                                 }
                             }
-                            else -> matches.take(12).forEach { match ->
-                                SourceRow(match, verified = true, working = isWorking(match), onMultiview = { onAddMultiview(match) }) { onOpenStream(match) }
+                            else -> {
+                                // The best six links that tested as playing, above everything else.
+                                val topWorking = matches.filter(isWorking).take(6)
+                                if (topWorking.isNotEmpty()) {
+                                    Text("⚡ TOP WORKING", color = WorkingGreen, fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                                    topWorking.forEach { match ->
+                                        SourceRow(match, verified = true, working = true, onMultiview = { onAddMultiview(match) }) { onOpenStream(match) }
+                                    }
+                                    Text("ALL LINKS", color = Muted, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.8.sp, modifier = Modifier.padding(top = 6.dp))
+                                }
+                                // Each add-on's game feeds in one card, each channel in one card across add-ons.
+                                groupSources(matches).take(16).forEach { group ->
+                                    if (group.members.size == 1) {
+                                        val match = group.members.first()
+                                        SourceRow(match, verified = true, working = isWorking(match), onMultiview = { onAddMultiview(match) }) { onOpenStream(match) }
+                                    } else {
+                                        GameSourceGroupCard(group, onOpenStream, onAddMultiview)
+                                    }
+                                }
                             }
                         }
                         if (loading && matches.isNotEmpty() && progress == null) {
@@ -1441,13 +1463,14 @@ private fun SourceRow(
     verified: Boolean,
     working: Boolean = false,
     onMultiview: (() -> Unit)? = null,
+    subtitle: String? = null,
     onClick: () -> Unit,
 ) {
     // The Multi-View button sits on the same line (press Right): a button under each link
     // was skipped by the remote's Down button.
     if (onMultiview != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.weight(1f)) { SourceRow(match, verified, working, onMultiview = null, onClick = onClick) }
+            Box(Modifier.weight(1f)) { SourceRow(match, verified, working, onMultiview = null, subtitle = subtitle, onClick = onClick) }
             PanelButton("＋ Multi-View", active = false, onClick = onMultiview)
         }
         return
@@ -1479,7 +1502,11 @@ private fun SourceRow(
             val worked = remember(match) {
                 com.nuvio.tv.core.links.LinkMemory.workedBefore(match.streamId, match.title, match.addon.displayName)
             }
-            Text(
+            if (subtitle != null) Text(
+                subtitle,
+                color = if (working) WorkingGreen else Muted,
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+            ) else Text(
                 buildString {
                     // Badge first, so a long add-on name can't cut it off.
                     if (working) append("✓ Verified  ·  ")
@@ -1509,7 +1536,11 @@ private fun SearchProgress(done: Int, total: Int) {
     }
 }
 
-/** A channel or event with one or more add-on links; more than one folds open on OK. */
+/**
+ * A channel or event with one or more add-on links. Its links are pre-tested when it shows
+ * (up to [testLimit]); up to six that play sit under "TOP WORKING" on the card, and OK folds open
+ * the rest ("MORE LINKS").
+ */
 @Composable
 private fun GroupedSources(
     title: String,
@@ -1517,13 +1548,21 @@ private fun GroupedSources(
     onOpenStream: (SportsCatalogMatch) -> Unit,
     onAddToMultiview: (SportsCatalogMatch) -> Unit,
     nowOn: String? = null,
+    testLimit: Int = 8,
 ) {
+    var checking by remember(sources) { mutableStateOf(true) }
+    LaunchedEffect(sources) {
+        checking = true
+        runCatching { SportsLinkVerifier.verify(sources, testLimit) }
+        checking = false
+    }
     if (sources.size == 1) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (nowOn != null) Text("ON NOW · $nowOn", color = CinemaGold.Soft, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             SourceRow(
                 sources.first().copy(title = title.takeIf { it.isNotBlank() } ?: sources.first().title),
                 verified = true,
+                working = SportsLinkVerifier.isWorking(sources.first()),
                 onMultiview = { onAddToMultiview(sources.first()) },
             ) {
                 onOpenStream(sources.first())
@@ -1531,6 +1570,9 @@ private fun GroupedSources(
         }
         return
     }
+    val working = sources.filter { SportsLinkVerifier.isWorking(it) }
+    val top = working.take(6)
+    val rest = sources.filterNot { it in top }
     var expanded by rememberSaveable(title) { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(18.dp)
@@ -1552,16 +1594,68 @@ private fun GroupedSources(
                 Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (nowOn != null) Text("ON NOW · $nowOn", color = CinemaGold.Soft, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${sources.size} links · " + sources.map { it.addon.displayName }.distinct().joinToString(),
-                    color = Muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    "${sources.size} links · " +
+                        (if (checking) "testing… · " else if (working.isNotEmpty()) "⚡ ${working.size} working · " else "") +
+                        sources.map { it.addon.displayName }.distinct().joinToString(),
+                    color = if (!checking && working.isNotEmpty()) WorkingGreen else Muted,
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(if (expanded) "Hide ▲" else "Show ▼", color = CinemaGold.Base, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+            Text(if (expanded) "Hide ▲" else "Show all ▼", color = CinemaGold.Base, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        if (top.isNotEmpty()) {
+            Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("TOP WORKING", color = WorkingGreen, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
+                top.forEach { source ->
+                    SourceRow(source, verified = true, working = true, onMultiview = { onAddToMultiview(source) }) { onOpenStream(source) }
+                }
+            }
         }
         if (expanded) {
             Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sources.forEach { source ->
-                    SourceRow(source, verified = true, onMultiview = { onAddToMultiview(source) }) { onOpenStream(source) }
+                if (top.isNotEmpty()) Text("MORE LINKS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.6.sp)
+                rest.forEach { source ->
+                    SourceRow(source, verified = true, working = SportsLinkVerifier.isWorking(source), onMultiview = { onAddToMultiview(source) }) { onOpenStream(source) }
+                }
+            }
+        }
+    }
+}
+
+private val WorkingGreen = Color(0xFF4ADE80)
+
+/**
+ * A combined card on a game page (an add-on's game feeds, or one channel across add-ons): OK plays
+ * its best link (a ⚡ Working one when there is one); "Show all N links" (press Right) lists them all.
+ */
+@Composable
+private fun GameSourceGroupCard(
+    group: SourceGroup,
+    onOpenStream: (SportsCatalogMatch) -> Unit,
+    onAddToMultiview: (SportsCatalogMatch) -> Unit,
+) {
+    var expanded by rememberSaveable(group.key) { mutableStateOf(false) }
+    val working = group.members.count { SportsLinkVerifier.isWorking(it) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) {
+                SourceRow(
+                    group.lead.copy(title = group.title),
+                    verified = true,
+                    working = working > 0,
+                    subtitle = buildString {
+                        if (working > 0) append("✓ $working working  ·  ")
+                        append("${group.members.size} links  ·  ")
+                        append(group.members.map { it.addon.displayName }.distinct().joinToString())
+                    },
+                ) { onOpenStream(group.lead) }
+            }
+            PanelButton(if (expanded) "Hide" else "Show all ${group.members.size}", active = expanded) { expanded = !expanded }
+        }
+        if (expanded) {
+            Column(Modifier.padding(start = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                group.members.forEach { source ->
+                    SourceRow(source, verified = true, working = SportsLinkVerifier.isWorking(source), onMultiview = { onAddToMultiview(source) }) { onOpenStream(source) }
                 }
             }
         }

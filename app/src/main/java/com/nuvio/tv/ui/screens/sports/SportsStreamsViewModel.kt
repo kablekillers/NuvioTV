@@ -65,6 +65,10 @@ class SportsStreamsViewModel @Inject constructor(
         private set
     private var verifyJob: Job? = null
 
+    init {
+        SportsLinkVerifier.repository = streamRepository
+    }
+
     /** Checked-and-working links first; the rest keep their order (premium add-ons first). */
     private fun prioritized(list: List<SportsCatalogMatch>): List<SportsCatalogMatch> = SportsLinkVerifier.ordered(list)
 
