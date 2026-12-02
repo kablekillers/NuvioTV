@@ -63,7 +63,9 @@ class SportsStreamsViewModel @Inject constructor(
     /** Add-ons searched so far for this game (done, total); null when not searching. */
     var progress by androidx.compose.runtime.mutableStateOf<Pair<Int, Int>?>(null)
         private set
+    private var job: Job? = null
     private var verifyJob: Job? = null
+    private var loadedEventId: String? = null
 
     init {
         SportsLinkVerifier.repository = streamRepository
@@ -89,6 +91,20 @@ class SportsStreamsViewModel @Inject constructor(
     /** Tests a card's links (US Channels, Live Events, NFL Channels, search). */
     suspend fun testLinks(list: List<SportsCatalogMatch>, max: Int) =
         runCatching { SportsLinkVerifier.verify(streamRepository, list, max) }
+
+    suspend fun browseLeague(league: SportsLeague, events: List<SportsEvent>, replays: Boolean): List<SportsCatalogMatch> =
+        discovery.discoverLeague(league, events, replays)
+
+    suspend fun findNflChannels(): List<SportsCatalogMatch> = discovery.findNflChannels()
+
+    fun nflChannelLabel(title: String): String? = discovery.nflChannelLabel(title)
+
+    fun cachedNflChannels(): List<SportsCatalogMatch>? = discovery.cachedNflChannels()
+    fun cachedUsChannels(): List<SportsTvChannel>? = liveTv.peekChannels()
+    suspend fun usChannels(): List<SportsTvChannel> = liveTv.usChannels()
+    fun cachedLiveEvents(): List<SportsLiveEvent>? = liveTv.peekEvents()
+    suspend fun liveEvents(): List<SportsLiveEvent> = liveTv.liveEvents()
+    suspend fun searchAddons(query: String): List<SportsCatalogMatch> = hubSearch.addons(query)
 
     fun lookup(event: SportsEvent) {
         // Coming back from the stream picker re-opens the same game: keep what we found.

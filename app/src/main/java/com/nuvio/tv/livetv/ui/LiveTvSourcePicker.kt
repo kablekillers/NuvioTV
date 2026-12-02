@@ -152,9 +152,9 @@ internal fun LiveTvSourcePicker(
                         KkSourcePins.set(slug, source.url); pinned = source.url; onPicked()
                     }
                 }
-                if (onMoreOptions != null) item {
-                    MenuHeader("Channel")
-                    MenuItem("More channel options…", onClick = onMoreOptions)
+                if (onMoreOptions != null) {
+                    item { MenuHeader("Channel") }
+                    item { MenuItem("More channel options…", onClick = onMoreOptions) }
                 }
             }
         }

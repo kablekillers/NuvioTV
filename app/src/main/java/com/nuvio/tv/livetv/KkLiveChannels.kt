@@ -406,7 +406,7 @@ class KkLiveChannels @Inject constructor(
         if (merged.isEmpty()) return@withContext emptyList()
         // Spread across add-ons: each add-on's first entries before anyone's extras.
         val seen = HashMap<String, Int>()
-        val picked = merged.map { it to seen.merge(it.addonBaseUrl, 1, Int::plus)!! }
+        val picked = merged.map { it to seen.merge(it.addonBaseUrl, 1) { a, b -> a + b }!! }
             .sortedBy { it.second }.map { it.first }.take(12)
         val addons = addonsNow.associateBy { it.baseUrl.trimEnd('/') }
         coroutineScope {
