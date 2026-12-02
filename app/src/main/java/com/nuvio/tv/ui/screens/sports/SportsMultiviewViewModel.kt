@@ -48,7 +48,8 @@ class SportsMultiviewViewModel @Inject constructor(
                     when (result) {
                         is NetworkResult.Success -> {
                             choices = result.data.flatMap { group ->
-                                group.streams.mapNotNull { stream ->
+                                // Plavio Live is left out of the Sports Hub for now.
+                                group.streams.filterNot { it.addonName.contains("plavio", ignoreCase = true) }.mapNotNull { stream ->
                                     val url = stream.getStreamUrl()?.trim()
                                         ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
                                         ?: return@mapNotNull null
