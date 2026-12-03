@@ -1221,6 +1221,15 @@ open class MainActivity : ComponentActivity() {
 
                     val updateViewModel: UpdateViewModel = hiltViewModel(this@MainActivity)
                     val updateState by updateViewModel.uiState.collectAsState()
+                    // Re-check for updates when the app comes back to the screen (TVs keep it running for days).
+                    val updateLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    androidx.compose.runtime.DisposableEffect(updateLifecycle) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) updateViewModel.onAppResumed()
+                        }
+                        updateLifecycle.lifecycle.addObserver(observer)
+                        onDispose { updateLifecycle.lifecycle.removeObserver(observer) }
+                    }
                     val updateBannerState = updateState.copy(
                         showBanner = updateState.showBanner && currentRoute?.startsWith("player/") != true
                     )
