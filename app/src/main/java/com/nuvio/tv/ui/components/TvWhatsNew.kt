@@ -58,6 +58,11 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.20" to listOf(
+            "Movies and shows: links are tested before you pick. Working ones show ⚡ Working with their speed, and the best six are at the top.",
+            "Music Party: scanning the QR code now opens the party page so guests can add songs.",
+            "Updates show up without restarting the app.",
+        ),
         "1.1.19" to listOf(
             "Sports Hub: links are tested before you pick. Up to six that play show under ⚡ Top Working, and the rest are combined into one card per add-on or channel.",
             "NFL Channels: one card for NFL RedZone and one for NFL Network, with every add-on's links inside.",
