@@ -175,3 +175,10 @@
 # place while the screen recomposed. Leave this very large screen exactly as compiled (no R8 rewriting).
 -keep class com.nuvio.tv.music.MusicNowPlayingScreenKt { *; }
 -keep class com.nuvio.tv.music.MusicNowPlayingScreenKt$* { *; }
+
+# ── Pending watch-state sync queue (saved on the device with Gson) ─────────────
+# Keep the field names fixed so every build reads what the previous build wrote.
+# Without this, R8 can give the fields different short names in each release and
+# the saved entries come back with a null key (crash in queueProgressUpserts).
+-keepclassmembers class com.nuvio.tv.core.sync.PendingProgressUpsert { <fields>; <init>(...); }
+-keepclassmembers class com.nuvio.tv.core.sync.PendingWatchedUpsert { <fields>; <init>(...); }
