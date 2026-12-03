@@ -473,6 +473,7 @@ fun AdvancedSettingsContent(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.advanced_section_performance)
             ) {
+                LiteModeToggleRow()
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_fast_horizontal_navigation),
                     subtitle = stringResource(R.string.advanced_fast_horizontal_navigation_subtitle),
@@ -972,4 +973,29 @@ private fun StreamTestResultRow(
             color = if (speed != null && !isRunning) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextTertiary
         )
     }
+}
+
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+internal interface LiteModeEntryPoint {
+    fun liteMode(): com.nuvio.tv.core.performance.LiteModeController
+}
+
+/** Lite mode: one switch that makes older Fire Sticks feel quicker. */
+@Composable
+private fun LiteModeToggleRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lite = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, LiteModeEntryPoint::class.java).liteMode()
+    }
+    LaunchedEffect(Unit) { lite.refresh() }
+    val on by lite.enabled.collectAsState()
+    val scope = rememberCoroutineScope()
+    SettingsToggleRow(
+        title = "Lite mode",
+        subtitle = "For older Fire Sticks: turns off background trailers, moving backdrops and effects so menus feel quicker. Turn it off to put them back.",
+        checked = on,
+        onToggle = { scope.launch { lite.setEnabled(!on) } },
+    )
 }

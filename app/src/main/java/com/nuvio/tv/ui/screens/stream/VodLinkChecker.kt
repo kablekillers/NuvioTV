@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,9 +31,9 @@ internal object VodLinkChecker {
     private const val TTL_MILLIS = 10 * 60_000L
     private const val BATCH = 6
     private const val MAX_TESTS = 18
+    private const val MAX_PENDING = 36
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val results = mutableStateMapOf<String, Pair<VodProbe, Long>>()
-    private var job: Job? = null
 
     private val resolverPath = Regex(
         """/(resolve|playback|download)/|realdebrid|alldebrid|premiumize|torbox|debridlink""",
@@ -60,33 +61,98 @@ internal object VodLinkChecker {
 
     fun isWorking(stream: Stream): Boolean = probe(stream)?.working == true
 
-    /** Sharpest first, then the fastest download. */
+    // ---- Connection-aware pick ----
+    /** Recent download speeds of links that worked: the best of them is about what this internet can do. */
+    private val recentMbps = ArrayDeque<Double>()
+
+    /** About how fast this TV's internet is (Mbps), once a few links have been measured; null until then. */
+    fun connectionMbps(): Double? = synchronized(recentMbps) {
+        if (recentMbps.size < 3) null else recentMbps.max()
+    }
+
+    /** Roughly what each picture needs to play without stalling (generous: the 1 MB test reads low). */
+    private fun needMbps(height: Int): Double = when {
+        height >= 2160 -> 15.0
+        height >= 1440 -> 10.0
+        height >= 1080 -> 5.0
+        height >= 720 -> 2.5
+        else -> 0.0
+    }
+
+    /**
+     * The picture a link can really deliver here: a 4K link that downloads (or an internet connection
+     * that runs) too slowly for 4K counts as the best quality it can keep up with.
+     */
+    private fun effectiveHeight(stream: Stream): Int {
+        val height = LiveLinkChecker.advertisedHeight(label(stream))
+        val linkMbps = probe(stream)?.mbps?.takeIf { it > 0 } ?: return height
+        val can = minOf(linkMbps, connectionMbps() ?: Double.MAX_VALUE)
+        if (needMbps(height) <= can) return height
+        return listOf(1440, 1080, 720, 480).firstOrNull { it < height && needMbps(it) <= can }?.let { it - 1 } ?: 0
+    }
+
+    /** Sharpest it can really play first, then the fastest download. */
     private fun rank(stream: Stream): Double =
-        LiveLinkChecker.advertisedHeight(label(stream)) * 1_000.0 + (probe(stream)?.mbps ?: 0.0).coerceAtMost(999.0)
+        effectiveHeight(stream) * 1_000.0 + (probe(stream)?.mbps ?: 0.0).coerceAtMost(999.0)
 
     fun top(streams: List<Stream>, count: Int = 6): List<Stream> =
         streams.filter { isWorking(it) }.distinctBy { keyOf(it) }.sortedByDescending { rank(it) }.take(count)
 
+    // ---- Testing queue: lists keep growing as add-ons answer, so links are queued, not restarted ----
+    private val lock = Any()
+    private val pending = LinkedHashMap<String, Triple<String, Map<String, String>, Int>>()
+    private val inFlight = HashSet<String>()
+    private var worker: Job? = null
+
+    /** Queues up to 18 of the list's untested links (best quality first) and tests them six at a time. */
     fun check(streams: List<Stream>) {
         val time = System.currentTimeMillis()
-        val queue = streams
-            .mapNotNull { s -> keyOf(s)?.let { k -> Triple(k, urlOf(s)!!, s) } }
+        val wanted = streams
+            .mapNotNull { s -> keyOf(s)?.let { k -> Triple(k, s, urlOf(s)!!) } }
             .distinctBy { it.first }
             .filter { (k, _, _) -> results[k]?.let { time - it.second > TTL_MILLIS } ?: true }
-            .sortedByDescending { LiveLinkChecker.advertisedHeight(label(it.third)) }
+            .sortedByDescending { LiveLinkChecker.advertisedHeight(label(it.second)) }
             .take(MAX_TESTS)
-        if (queue.isEmpty()) return
-        job?.cancel()
-        job = scope.launch {
-            for (batch in queue.chunked(BATCH)) {
-                val probes = batch.map { (k, url, s) ->
+        if (wanted.isEmpty()) return
+        synchronized(lock) {
+            wanted.forEach { (k, s, url) ->
+                if (k !in inFlight && k !in pending) {
+                    pending[k] = Triple(url, headersOf(s), LiveLinkChecker.advertisedHeight(label(s)))
+                }
+            }
+            // Keep the queue short: the sharpest links matter most.
+            if (pending.size > MAX_PENDING) {
+                val keep = pending.entries.sortedByDescending { it.value.third }.take(MAX_PENDING).map { it.key }.toSet()
+                pending.keys.retainAll(keep)
+            }
+            if (worker?.isActive != true) worker = scope.launch { drain() }
+        }
+    }
+
+    private suspend fun drain() {
+        while (true) {
+            val batch = synchronized(lock) {
+                if (pending.isEmpty()) { worker = null; return }
+                pending.entries.sortedByDescending { it.value.third }.take(BATCH)
+                    .map { it.key to it.value }
+                    .also { picked -> picked.forEach { (k, _) -> pending.remove(k); inFlight += k } }
+            }
+            val probes = coroutineScope {
+                batch.map { (k, v) ->
                     async {
-                        k to (withTimeoutOrNull(9_000) { runCatching { probeLink(url, headersOf(s)) }.getOrNull() }
+                        k to (withTimeoutOrNull(9_000) { runCatching { probeLink(v.first, v.second) }.getOrNull() }
                             ?: VodProbe(null))
                     }
                 }.awaitAll()
-                withContext(Dispatchers.Main) { probes.forEach { (k, p) -> results[k] = p to System.currentTimeMillis() } }
             }
+            probes.forEach { (_, p) ->
+                if (p.working == true && p.mbps > 0) synchronized(recentMbps) {
+                    recentMbps.addLast(p.mbps)
+                    while (recentMbps.size > 20) recentMbps.removeFirst()
+                }
+            }
+            withContext(Dispatchers.Main) { probes.forEach { (k, p) -> results[k] = p to System.currentTimeMillis() } }
+            synchronized(lock) { batch.forEach { (k, _) -> inFlight -= k } }
         }
     }
 

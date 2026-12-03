@@ -200,8 +200,16 @@ class StreamRepositoryImpl @Inject constructor(
                 // Launch addon jobs
                 streamAddons.forEach { addon ->
                     launch {
+                        // Kable Killers: add-ons that are often slow or broken on this TV get less
+                        // time, so the list stops waiting on them.
+                        val startedAt = android.os.SystemClock.elapsedRealtime()
+                        var answeredOk = false
                         try {
-                            val streamsResult = getStreamsFromAddon(addon, type, videoId)
+                            val streamsResult = kotlinx.coroutines.withTimeoutOrNull(
+                                com.nuvio.tv.core.links.AddonSpeedTracker.timeoutFor(context, addon.baseUrl)
+                            ) { getStreamsFromAddon(addon, type, videoId) }
+                                ?: NetworkResult.Error(context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_timeout))
+                            answeredOk = streamsResult is NetworkResult.Success
                             when (streamsResult) {
                                 is NetworkResult.Success -> {
                                     if (streamsResult.data.isNotEmpty()) {
@@ -248,6 +256,12 @@ class StreamRepositoryImpl @Inject constructor(
                                 detail = e.message ?: context.getString(com.nuvio.tv.R.string.stream_error_detail_addon_request_failed)
                             )
                         } finally {
+                            if (coroutineContext[kotlinx.coroutines.Job]?.isCancelled != true) {
+                                com.nuvio.tv.core.links.AddonSpeedTracker.record(
+                                    context, addon.baseUrl,
+                                    android.os.SystemClock.elapsedRealtime() - startedAt, answeredOk
+                                )
+                            }
                             if (completedJobs.incrementAndGet() >= totalJobs) {
                                 resultChannel.close()
                             }

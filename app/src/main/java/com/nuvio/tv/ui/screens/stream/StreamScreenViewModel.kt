@@ -493,7 +493,10 @@ class StreamScreenViewModel @Inject constructor(
             } else {
                 addonRepository.getInstalledAddons().first().enabledAddons()
             }
-            val installedAddonOrder = installedAddons.map { it.displayName }
+            // Add-ons that are often slow or broken on this TV are listed after the ones that work.
+            val installedAddonOrder = com.nuvio.tv.core.links.AddonSpeedTracker
+                .sinkUnreliable(context, installedAddons) { it.baseUrl }
+                .map { it.displayName }
             val directDebridSourceNames = emptyList<String>()
             val directDebridAvailable = false
             val persistedBingeGroup = if (playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode &&

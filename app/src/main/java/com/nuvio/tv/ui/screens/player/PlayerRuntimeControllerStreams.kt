@@ -1748,7 +1748,14 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
             videoId = nextVideo.id,
             season = nextVideo.season,
             episode = nextVideo.episode
-        ).collect { /* results cached by StreamSearchSessionCache */ }
+        ).collect { result ->
+            // Results are kept by StreamSearchSessionCache; also test the links so the best
+            // working ones are known before the episode ends.
+            if (result is NetworkResult.Success) {
+                val streams = result.data.flatMap { it.streams }
+                if (streams.isNotEmpty()) com.nuvio.tv.ui.screens.stream.VodLinkChecker.check(streams)
+            }
+        }
     }
 }
 
@@ -1765,6 +1772,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
     }
     val nextVideo = nextEpisodeVideo ?: return
     val type = contentType ?: return
+    // Links found ahead of time are reused (the search is kept for 15 minutes) instead of searched again.
+    val preloaded = nextEpisodePreloadTriggered
     nextEpisodePreloadTriggered = false
 
     val state = _uiState.value
@@ -1818,7 +1827,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         postPlayDismissedForCurrentEpisode = true,
                     )
                 }
-                showEpisodeStreamPicker(video = nextVideo, forceRefresh = true)
+                showEpisodeStreamPicker(video = nextVideo, forceRefresh = !preloaded)
                 return@launch
             }
 

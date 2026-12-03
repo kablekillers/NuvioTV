@@ -317,14 +317,21 @@ class MetaDetailsViewModel @Inject constructor(
                 .distinctUntilChanged()
                 .collectLatest { target ->
                     if (target == null) return@collectLatest
-                    delay(1_500L)
+                    delay(600L)
                     runCatching {
+                        // Kable Killers: also test the links as they arrive, so the link list opens
+                        // with ⚡ Working marks and the best links already at the top.
                         streamRepository.getStreamsFromAllAddons(
                             type = target.type,
                             videoId = target.videoId,
                             season = target.season,
                             episode = target.episode
-                        ).take(1).collect { }
+                        ).collect { result ->
+                            if (result is NetworkResult.Success && target.type.lowercase() in setOf("movie", "series")) {
+                                val streams = result.data.flatMap { it.streams }
+                                if (streams.isNotEmpty()) com.nuvio.tv.ui.screens.stream.VodLinkChecker.check(streams)
+                            }
+                        }
                     }
                 }
         }
