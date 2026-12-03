@@ -58,6 +58,14 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.21" to listOf(
+            "Faster links: links start loading and testing while you're on a movie or episode page.",
+            "Slow or broken add-ons no longer hold up the list; they're cut off sooner and listed last.",
+            "Reopening a movie or episode plays the link that worked last time.",
+            "Top links match your internet speed, so a 4K link that would buffer ranks below a smooth one.",
+            "The next episode's links are ready before the current one ends.",
+            "New Lite mode (Settings → Advanced → Performance) makes older Fire Sticks feel quicker.",
+        ),
         "1.1.20" to listOf(
             "Movies and shows: links are tested before you pick. Working ones show ⚡ Working with their speed, and the best six are at the top.",
             "Music Party: scanning the QR code now opens the party page so guests can add songs.",
