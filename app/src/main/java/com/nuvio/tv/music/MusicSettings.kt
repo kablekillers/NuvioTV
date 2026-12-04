@@ -35,6 +35,7 @@ object MusicSettings {
     private const val KEY_QUALITY = "audio_quality"
     private const val KEY_AUTOPLAY = "autoplay"
     private const val KEY_SKIP_SILENCE = "skip_silence"
+    private const val KEY_PREFER_EXPLICIT = "prefer_explicit"
     private const val KEY_SPEED = "playback_speed"
     private const val KEY_FADE = "fade_seconds"
     private const val KEY_EQUALIZER = "equalizer_preset"
@@ -53,6 +54,10 @@ object MusicSettings {
 
     private val _skipSilence = MutableStateFlow(false)
     val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
+
+    /** Explicit versions over clean (edited) ones wherever both turn up. On by default. */
+    private val _preferExplicit = MutableStateFlow(true)
+    val preferExplicit: StateFlow<Boolean> = _preferExplicit.asStateFlow()
 
     private val _playbackSpeed = MutableStateFlow(1.0f)
     val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
@@ -92,6 +97,7 @@ object MusicSettings {
         }.getOrDefault(MusicAudioQuality.HIGH)
         _autoplay.value = store.getBoolean(KEY_AUTOPLAY, true)
         _skipSilence.value = store.getBoolean(KEY_SKIP_SILENCE, false)
+        _preferExplicit.value = store.getBoolean(KEY_PREFER_EXPLICIT, true)
         _playbackSpeed.value = store.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
         _fadeSeconds.value = store.getInt(KEY_FADE, 0).coerceIn(0, 4)
         _equalizerPreset.value = runCatching {
@@ -113,6 +119,11 @@ object MusicSettings {
     fun setAutoplay(value: Boolean) {
         _autoplay.value = value
         edit { putBoolean(KEY_AUTOPLAY, value) }
+    }
+
+    fun setPreferExplicit(value: Boolean) {
+        _preferExplicit.value = value
+        edit { putBoolean(KEY_PREFER_EXPLICIT, value) }
     }
 
     fun setSkipSilence(value: Boolean) {

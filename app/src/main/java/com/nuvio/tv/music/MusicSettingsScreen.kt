@@ -63,6 +63,7 @@ internal fun MusicSettingsScreen(onClose: () -> Unit) {
     val audioQuality by MusicSettings.audioQuality.collectAsState()
     val autoplay by MusicSettings.autoplay.collectAsState()
     val skipSilence by MusicSettings.skipSilence.collectAsState()
+    val preferExplicit by MusicSettings.preferExplicit.collectAsState()
     val playbackSpeed by MusicSettings.playbackSpeed.collectAsState()
     val keepPlayingWhileBrowsing by MusicSettings.keepPlayingWhileBrowsing.collectAsState()
     val fadeSeconds by MusicSettings.fadeSeconds.collectAsState()
@@ -184,6 +185,16 @@ internal fun MusicSettingsScreen(onClose: () -> Unit) {
                         options = listOf("Off", "On"),
                         selectedIndex = if (skipSilence) 1 else 0,
                         onSelect = { MusicPlayer.setSkipSilence(it == 1) }
+                    )
+                }
+
+                item(key = "prefer-explicit") {
+                    SettingsSelector(
+                        title = "Prefer explicit versions",
+                        detail = "When a song or album has an explicit and a clean version, show and play the explicit one.",
+                        options = listOf("Off", "On"),
+                        selectedIndex = if (preferExplicit) 1 else 0,
+                        onSelect = { MusicSettings.setPreferExplicit(it == 1) }
                     )
                 }
 

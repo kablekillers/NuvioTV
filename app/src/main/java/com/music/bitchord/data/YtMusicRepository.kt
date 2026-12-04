@@ -353,7 +353,7 @@ object YtMusicRepository {
                 Innertube.search(query, filter.params, anonymous),
                 includeVideos = filter == SearchFilter.VIDEOS,
             ).let { page ->
-                SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+                SearchPage(com.nuvio.tv.music.MusicExplicit.searchRows(page.rows.distinctBy { it.identityKey() }), page.continuation)
             }
         }
 
@@ -363,7 +363,7 @@ object YtMusicRepository {
             Innertube.searchContinuation(token),
             includeVideos = filter == SearchFilter.VIDEOS,
         ).let { page ->
-            SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+            SearchPage(com.nuvio.tv.music.MusicExplicit.searchRows(page.rows.distinctBy { it.identityKey() }), page.continuation)
         }
     }
 
@@ -408,7 +408,7 @@ object YtMusicRepository {
                 Innertube.searchTypeahead(input),
                 includeVideos = false,
             ).let { page ->
-                SearchPage(page.rows.distinctBy { it.identityKey() }, page.continuation)
+                SearchPage(com.nuvio.tv.music.MusicExplicit.searchRows(page.rows.distinctBy { it.identityKey() }), page.continuation)
             }
         }
 
@@ -652,7 +652,9 @@ object YtMusicRepository {
      */
     suspend fun radio(videoId: String, preferVideo: Boolean = false): Result<List<Song>> =
         call("radio:$videoId:$preferVideo") {
-            InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+            com.nuvio.tv.music.MusicExplicit.songs(
+                InnertubeParser.parseWatchQueue(Innertube.next(videoId), preferVideo = preferVideo)
+            )
         }
 
     /**
@@ -748,8 +750,9 @@ object YtMusicRepository {
         }
         // Only a playlist has an owner in the sense that matters — see
         // parsePlaylistOwned — and only its own first response can be asked.
-        if (!browseId.startsWith("VL")) page
+        val withOwner = if (!browseId.startsWith("VL")) page
         else page.copy(owned = InnertubeParser.parsePlaylistOwned(response))
+        withOwner.copy(songs = com.nuvio.tv.music.MusicExplicit.songs(withOwner.songs))
     }
 
     /**
@@ -1156,8 +1159,17 @@ object YtMusicRepository {
             }
             val fullSongs = fullSongsDeferred.await()
             val fullShelves = shelvesDeferred.awaitAll()
-            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) fullSongs else page.songs
-            page.copy(songs = resolvedSongs, sections = fullShelves)
+            // Kable Killers: the page's "Top songs" are YouTube Music's most played, in order, so
+            // they lead; the rest of the artist's songs follow.
+            val resolvedSongs = if (!fullSongs.isNullOrEmpty()) {
+                val top = page.songs
+                val topIds = top.map { it.videoId }.toSet()
+                top + fullSongs.filterNot { it.videoId in topIds }
+            } else page.songs
+            page.copy(
+                songs = com.nuvio.tv.music.MusicExplicit.songs(resolvedSongs),
+                sections = fullShelves.map { it.copy(items = com.nuvio.tv.music.MusicExplicit.shelfItems(it.items)) },
+            )
         }
     }
 
@@ -1179,7 +1191,7 @@ object YtMusicRepository {
     suspend fun watchQueue(target: WatchTarget): Result<List<Song>> = call("watch:${target.playlistId}") {
         InnertubeParser.parseWatchQueue(
             Innertube.nextPlaylist(target.playlistId, target.videoId, target.params),
-        ).filterNot { it.isVideo }
+        ).filterNot { it.isVideo }.let(com.nuvio.tv.music.MusicExplicit::songs)
     }
 
     /**

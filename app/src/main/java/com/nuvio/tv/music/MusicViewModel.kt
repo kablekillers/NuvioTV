@@ -532,7 +532,7 @@ class MusicViewModel @Inject constructor(
                         else it.copy(
                             search = it.search.copy(
                                 loading = false,
-                                rows = it.search.addonRows + page.rows,
+                                rows = MusicExplicit.searchRows(it.search.addonRows + page.rows),
                                 continuation = page.continuation,
                                 error = null
                             )
@@ -572,7 +572,7 @@ class MusicViewModel @Inject constructor(
                     current.copy(
                         search = current.search.copy(
                             addonRows = rows,
-                            rows = rows + youtubeRows
+                            rows = MusicExplicit.searchRows(rows + youtubeRows)
                         )
                     )
                 }
