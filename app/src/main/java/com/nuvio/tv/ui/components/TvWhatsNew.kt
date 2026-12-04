@@ -58,9 +58,13 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
-        "1.1.22" to listOf(
+        "1.1.23" to listOf(
             "Music: explicit versions are picked over clean ones (switch it off in Music settings → Prefer explicit versions).",
             "Music: artist pages start with their most popular songs.",
+            "Music: fixed songs that wouldn't play and showed \"fromNullable result is null\".",
+        ),
+        "1.1.22" to listOf(
+            "Fixed the app closing near the end of a movie or episode and again at the same spot when you went back in.",
         ),
         "1.1.21" to listOf(
             "Faster links: links start loading and testing while you're on a movie or episode page.",

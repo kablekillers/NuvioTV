@@ -122,13 +122,19 @@ object MusicStreamResolver {
         val manager = YouTubeAccountScopes.engine(context, scope)
 
         runCatching { manager.resetPlaybackClient() }
-        var info = manager.mediaItemService.getFormatInfoObserve(videoId).blockingFirst()
+        // A client can answer with nothing at all ("fromNullable result is null"); that's a reason
+        // to try the next client too, not to give up on the track.
+        fun fetch(): MediaItemFormatInfo? = runCatching {
+            manager.mediaItemService.getFormatInfoObserve(videoId).blockingFirst()
+        }.onFailure { Log.w(TAG, "format info failed for $videoId: ${it.message}") }.getOrNull()
+        var found = fetch()
         var attempts = 0
-        while (!playable(info) && attempts++ < MAX_CLIENT_SWITCHES) {
-            Log.i(TAG, "client ${info.clientInfo?.clientName} gave no playable formats for $videoId; switching")
+        while ((found == null || !playable(found)) && attempts++ < MAX_CLIENT_SWITCHES + 2) {
+            Log.i(TAG, "client ${found?.clientInfo?.clientName} gave no playable formats for $videoId; switching")
             runCatching { manager.switchNextClientNow() }
-            info = manager.mediaItemService.getFormatInfoObserve(videoId).blockingFirst()
+            found = fetch() ?: found
         }
+        val info = found ?: error("The music service didn't answer for this track. Try again in a moment.")
         if (info.isUnplayable) {
             error(friendlyReason(info.playabilityReason))
         }

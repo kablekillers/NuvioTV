@@ -88,6 +88,17 @@ jobs:
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/kable-killers-tv.jks" local.properties
+      - name: Wait for 1.1.21 to finish publishing (so 1.1.22 ends up as the latest release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 90); do
+            if gh release view v1.1.21 --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>/dev/null | grep -qx false; then
+              echo "1.1.21 is published"; exit 0
+            fi
+            sleep 30
+          done
+          echo "1.1.21 not published after 45 min; publishing 1.1.22 anyway"
       - name: Verify and publish stable release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,7 +126,7 @@ jobs:
           gh release create "$tag" "${artifacts[@]}" candidate/SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "Kable Killers TV 1.1.22" \
-            --notes "Sports Hub: team logos on game cards, search progress bar, tested links marked Verified at the top, faster link checking (best quality first, first working link used); Plavio Live left out of the Sports Hub. Live TV: new Sports page from the guide. Trailers from IMDb first and card trailer previews. Subtitles while muted; hold Down to toggle subtitles. Install Apps shows the whole store. Picked for you row, Send a report, Private DNS, per-profile content filters. More work on Music on Fire TV. Includes the 1.1.17 fix."
+            --notes "Fixes the app closing near the end of a movie or episode (and again at the same spot after reopening). Includes everything in 1.1.21."
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease |
             jq -e --argjson count 6 '.isDraft and (.isPrerelease | not) and ((.assets | length) == $count) and all(.assets[]; .size > 0)'
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
