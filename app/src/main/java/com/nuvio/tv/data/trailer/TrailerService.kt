@@ -29,7 +29,10 @@ class TrailerService(
     private val inAppYouTubeExtractor: InAppYouTubeExtractor,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
-    private val clock: Clock
+    private val clock: Clock = Clock.systemUTC(),
+    private val appContext: android.content.Context? = null,
+    /** Nuvio KE port: IMDb's own trailer, tried before YouTube (which keeps blocking extraction). */
+    private val imdbTrailerResolver: ImdbTrailerResolver? = null
 ) {
     @Inject
     constructor(
@@ -37,15 +40,34 @@ class TrailerService(
         tmdbApi: TmdbApi,
         inAppYouTubeExtractor: InAppYouTubeExtractor,
         tmdbSettingsDataStore: TmdbSettingsDataStore,
-        tmdbService: TmdbService
+        tmdbService: TmdbService,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+        imdbTrailerResolver: ImdbTrailerResolver
     ) : this(
         trailerApi = trailerApi,
         tmdbApi = tmdbApi,
         inAppYouTubeExtractor = inAppYouTubeExtractor,
         tmdbSettingsDataStore = tmdbSettingsDataStore,
         tmdbService = tmdbService,
-        clock = Clock.systemUTC()
+        clock = Clock.systemUTC(),
+        appContext = context.applicationContext,
+        imdbTrailerResolver = imdbTrailerResolver
     )
+
+    /**
+     * Trailers through the app's YouTube engine (the one Music and the YouTube tab use). YouTube
+     * now blocks the plain web extraction on many TVs ("Trailer couldn't load"), so this is tried
+     * before the old backend resolver. Returns a local DASH address the trailer player can play.
+     */
+    private fun engineSource(youtubeKey: String?): TrailerPlaybackSource? {
+        val context = appContext ?: return null
+        if (youtubeKey.isNullOrBlank()) return null
+        return runCatching {
+            val stream = com.nuvio.tv.music.MusicStreamResolver.resolveVideo(context, youtubeKey)
+            com.nuvio.tv.music.MusicStreamResolver.rememberHeaders(stream.url, stream.headers)
+            TrailerPlaybackSource(videoUrl = stream.url)
+        }.onFailure { Log.w(TAG, "Engine trailer failed: ${it.message}") }.getOrNull()
+    }
 
     // Cache: "title|year|tmdbId|type" -> trailer playback source (NEGATIVE_CACHE sentinel for misses)
     private val cache = ConcurrentHashMap<String, TrailerPlaybackSource>()
@@ -89,6 +111,23 @@ class TrailerService(
 
         try {
             Log.d(TAG, "Searching trailer: title=$title, year=$year, tmdbId=$tmdbId, type=$type")
+
+            // Nuvio KE port: IMDb first. It plays the trailer IMDb features on the title page as a plain
+            // mp4 (720p-1080p), so it works when YouTube blocks the TV. Null falls through to YouTube.
+            imdbTrailerResolver?.let { resolver ->
+                val imdbId = tmdbId?.toIntOrNull()?.let { id ->
+                    runCatching { tmdbService.tmdbToImdb(id, if (type == "series" || type == "tv") "tv" else "movie") }
+                        .getOrNull()
+                }
+                if (imdbId != null) {
+                    val imdbSource = resolver.resolve(imdbId)
+                    if (imdbSource != null) {
+                        cache[cacheKey] = imdbSource
+                        return@withContext imdbSource
+                    }
+                    Log.d(TAG, "No IMDb trailer for $imdbId; trying YouTube")
+                }
+            }
 
             // TMDB-first path. Gated on `useTrailers` above so the
             // user's toggle in TMDB enrichment settings is honored.
@@ -256,6 +295,11 @@ class TrailerService(
                         "(audioPresent=${!localSource.audioUrl.isNullOrBlank()})"
                 )
                 return@withContext localSource
+            }
+
+            engineSource(youtubeKey)?.let { engine ->
+                Log.d(TAG, "Using YouTube engine source for ${summarizeUrl(youtubeUrl)}")
+                return@withContext engine
             }
 
             // Fallback to remote trailer resolver if in-app extraction fails.

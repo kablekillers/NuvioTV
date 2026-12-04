@@ -58,6 +58,71 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.23" to listOf(
+            "Music: explicit versions are picked over clean ones (switch it off in Music settings → Prefer explicit versions).",
+            "Music: artist pages start with their most popular songs.",
+            "Music: fixed songs that wouldn't play and showed \"fromNullable result is null\".",
+        ),
+        "1.1.22" to listOf(
+            "Fixed the app closing near the end of a movie or episode and again at the same spot when you went back in.",
+        ),
+        "1.1.21" to listOf(
+            "Faster links: links start loading and testing while you're on a movie or episode page.",
+            "Slow or broken add-ons no longer hold up the list; they're cut off sooner and listed last.",
+            "Reopening a movie or episode plays the link that worked last time.",
+            "Top links match your internet speed, so a 4K link that would buffer ranks below a smooth one.",
+            "The next episode's links are ready before the current one ends.",
+            "New Lite mode (Settings → Advanced → Performance) makes older Fire Sticks feel quicker.",
+        ),
+        "1.1.20" to listOf(
+            "Movies and shows: links are tested before you pick. Working ones show ⚡ Working with their speed, and the best six are at the top.",
+            "Music Party: scanning the QR code now opens the party page so guests can add songs.",
+            "Updates show up without restarting the app.",
+        ),
+        "1.1.19" to listOf(
+            "Sports Hub: links are tested before you pick. Up to six that play show under ⚡ Top Working, and the rest are combined into one card per add-on or channel.",
+            "NFL Channels: one card for NFL RedZone and one for NFL Network, with every add-on's links inside.",
+            "PenguPlay sports lists, plus cleaner matching (no empty slots, ESPN+ or foreign feeds on game pages).",
+            "Live TV: hold OK on a channel in the guide to see its Sources. Each link shows its add-on and real picture quality, and the one you pick is kept for that channel.",
+            "Live TV picks the sharpest working link from all sources, and a channel that drops reopens on another link by itself.",
+        ),
+        "1.1.18" to listOf(
+            "Sports Hub: team logos on every game card, a search progress bar, and links that were tested and play marked ✓ Verified at the top.",
+            "Faster sports links: the best-quality links are checked first, and the first one that works is used.",
+            "Live TV: new Sports page (🏈 at the top of the guide) with scores and which channels show each game.",
+            "Trailers from IMDb first, and trailer previews on cards.",
+            "Subtitles while muted, and hold Down in the player to turn subtitles on or off.",
+            "Install Apps shows every app from the Kable Killers store. New Picked for you row and Send a report in Settings › About.",
+            "More work on Music closing the app on some Fire TV sticks.",
+        ),
+        "1.1.17" to listOf(
+            "Fixed: the app closing a few seconds after opening on some TVs after the 1.1.16 update. Your Continue Watching stays put.",
+        ),
+        "1.1.16" to listOf(
+            "Live TV: a fuller classic cable lineup (about 150 channels), with free links tried first and your add-ons as backup.",
+            "Live TV guide fixed: each channel now shows its own listings.",
+            "Fixed: Music closing the app on some Fire TV sticks.",
+            "Trailers play again, and YouTube videos play in the app without asking you to sign in.",
+            "New: built-in VPN in Settings › VPN, which you can turn on and off.",
+            "Multi-View can be picked for every link in US Channels, and Music shows your YouTube Music account.",
+            "New profiles get Live TV right away.",
+        ),
+        "1.1.15" to listOf(
+            "Fixed: on some TVs the app closed right after picking a profile. Home now skips anything it can't load instead of closing.",
+            "If the app ever closes unexpectedly, a crash report now shows the next time you open it. Scan its QR code with your phone and send it to Kable Killers.",
+            "Crash report is also in Settings › About.",
+        ),
+        "1.1.14" to listOf(
+            "Sports Hub is now American sports only, with an All tab plus a tab for each sport, game stats, season stats before games, and standings.",
+            "Sports links show up as each add-on answers, links that worked for you before are listed first, and dead links are hidden.",
+            "My Teams alerts: a small banner when your team's game is about to start, starts, is close late, or ends.",
+            "Live TV: the classic cable lineup with a live TV guide, and it opens right away.",
+            "Music: a new player, matching Kable Killers Mobile.",
+            "Coming up: upcoming episodes of your shows, above Continue Watching.",
+            "Hidden rows set on your phone now stay hidden on the TV, on every profile.",
+            "Continue Watching stays private to each household, including Profile 1.",
+            "Messages from Kable Killers now show on the TV too.",
+        ),
         "1.1.13" to listOf(
             "Fixed: each profile has its own Continue Watching again. Profile 1 syncs to the cloud; other profiles stay on this TV.",
             "Fixed: the profile button is back at the top of the side menu. Press up from Home to switch profiles.",
@@ -124,7 +189,10 @@ fun TvWhatsNewHost() {
         }
         val list = TvWhatsNewNotes.byVersion[version]
             ?: runCatching { releaseNotesFromGitHub(version) }.getOrDefault(emptyList())
-        if (list.isEmpty()) TvWhatsNewStorage.setLastSeen(context, version) else notes = list
+        // Marked seen as it opens (Nuvio KE 1.1.1 fix): a box that fails to show can't close the
+        // app again on the next start.
+        TvWhatsNewStorage.setLastSeen(context, version)
+        if (list.isNotEmpty()) notes = list
     }
 
     val current = notes ?: return

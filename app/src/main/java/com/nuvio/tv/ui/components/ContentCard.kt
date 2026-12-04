@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.tv.ui.components.trailerpreview.trailerPreviewCard
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -114,6 +116,10 @@ fun ContentCard(
     onLongPress: (() -> Unit)? = null,
     onClick: () -> Unit = {}
 ) {
+    // With the KE trailer preview on, it owns trailers on cards.
+    val trailerPreviewOn by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.collectAsState()
+    @Suppress("NAME_SHADOWING")
+    val focusedPosterBackdropTrailerEnabled = focusedPosterBackdropTrailerEnabled && !trailerPreviewOn
     val cardShape = remember(posterCardStyle.cornerRadius) { RoundedCornerShape(posterCardStyle.cornerRadius) }
     val cardDepthStyle = LocalCardDepthStyle.current
     val globalLandscape = LocalLandscapePosterMode.current
@@ -133,6 +139,8 @@ fun ContentCard(
     val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
 
     var isFocused by remember { mutableStateOf(false) }
+    // Nuvio KE port (card trailer preview): focus as the preview sees it, always tracked.
+    var previewFocused by remember { mutableStateOf(false) }
     var longPressTriggered by remember { mutableStateOf(false) }
     val longPressKeyTracker = rememberLongPressKeyTracker()
     var interactionNonce by remember { mutableIntStateOf(0) }
@@ -313,6 +321,12 @@ fun ContentCard(
             },
             modifier = Modifier
                 .fillMaxWidth()
+                .trailerPreviewCard(
+                    item = item,
+                    focused = previewFocused,
+                    onOpen = onClick
+                )
+                .onFocusChanged { state -> if (previewFocused != state.isFocused) previewFocused = state.isFocused }
                 .onFocusChanged { state ->
                     val focusedNow = state.isFocused
                     if (needsFocusState) {

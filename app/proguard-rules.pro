@@ -149,3 +149,36 @@
 
 -dontwarn java.beans.ConstructorProperties
 -dontwarn java.beans.Transient
+# dnsjava (Live TV DNS fallback) references the JDK-only name service SPI, absent on Android.
+-dontwarn sun.net.spi.nameservice.**
+
+# ── Nuvio One port (Music, YouTube engine, Live TV): same rules as Nuvio One ──
+# SmartTube's MediaServiceCore reads YouTube's JSON into classes by field name, calls into a
+# JavaScript engine, and builds its requests with reflection. Shrinking or renaming any of it breaks Music.
+-keep class com.liskovsoft.** { *; }
+-keepclassmembers class com.liskovsoft.** { *; }
+-dontwarn com.liskovsoft.**
+-keep class com.eclipsesource.v8.** { *; }
+-dontwarn com.eclipsesource.v8.**
+-keep class com.nuvio.tv.youtube.** { *; }
+-keep class com.music.** { *; }
+-keep class com.nuvio.stalker.** { *; }
+-dontwarn org.chromium.net.**
+-dontwarn com.google.net.cronet.**
+-dontwarn com.jayway.jsonpath.**
+-dontwarn net.minidev.**
+-dontwarn org.xbill.DNS.spi.**
+# Readable crash reports: keep the app's own names (unused code is still removed).
+-keep,allowshrinking,allowoptimization class com.nuvio.tv.** { *; }
+
+# Music Now Playing: crashed only on the Fire TV Stick 4K Max (Android 11) with values in the wrong
+# place while the screen recomposed. Leave this very large screen exactly as compiled (no R8 rewriting).
+-keep class com.nuvio.tv.music.MusicNowPlayingScreenKt { *; }
+-keep class com.nuvio.tv.music.MusicNowPlayingScreenKt$* { *; }
+
+# ── Pending watch-state sync queue (saved on the device with Gson) ─────────────
+# Keep the field names fixed so every build reads what the previous build wrote.
+# Without this, R8 can give the fields different short names in each release and
+# the saved entries come back with a null key (crash in queueProgressUpserts).
+-keepclassmembers class com.nuvio.tv.core.sync.PendingProgressUpsert { <fields>; <init>(...); }
+-keepclassmembers class com.nuvio.tv.core.sync.PendingWatchedUpsert { <fields>; <init>(...); }

@@ -1139,7 +1139,11 @@ class WatchProgressRepositoryImpl @Inject constructor(
         watchProgressPreferences.clearAll(profileId)
     }
 
-    override fun isDroppedShow(contentId: String): Boolean {
+    override fun isDroppedShow(contentId: String?): Boolean {
+        // Old saved Continue Watching entries can come back with no ID (read
+        // through Gson, which skips Kotlin's null checks). Treat them as "not
+        // dropped" instead of crashing; callers drop them separately.
+        if (contentId.isNullOrBlank()) return false
         return activeProgressProviderId
             ?.let(trackingProgressProviders::provider)
             ?.isHiddenFromProgress(contentId) == true

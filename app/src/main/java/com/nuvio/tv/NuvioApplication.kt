@@ -43,6 +43,9 @@ import javax.inject.Inject
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
 
     @Inject lateinit var cacheCleaner: CacheCleaner
+    @Inject lateinit var contentFilterManager: com.nuvio.tv.core.contentfilter.ContentFilterManager
+    @Inject lateinit var scoutHomeRow: com.nuvio.tv.core.scout.ScoutHomeRow
+    @Inject lateinit var kkLiveServer: com.nuvio.tv.livetv.KkLiveServer
     @Inject lateinit var startupSyncService: StartupSyncService
     @Inject lateinit var androidTvChannelSyncService: AndroidTvChannelSyncService
     @Inject lateinit var sentrySettingsDataStore: SentrySettingsDataStore
@@ -82,7 +85,20 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun onCreate() {
+        // Phone backup (Nuvio KE idea): a restore sent from a phone is put in place before
+        // anything opens the settings files.
+        com.nuvio.tv.core.backup.KkPhoneBackup.applyPendingRestore(this)
         super.onCreate()
+        // Private DNS (Nuvio KE idea): the DNS choice now covers the whole app, not just Live TV.
+        runCatching { com.nuvio.tv.livetv.data.ForkDns.init(this) }
+        // Compatibility warnings (Nuvio KE idea): learn which codecs this TV decodes in hardware.
+        Thread({ runCatching { com.nuvio.tv.core.player.DecodeCapability.warmUp(this) } }, "decode-probe").start()
+        com.nuvio.tv.core.links.LinkMemory.init(this)
+        com.nuvio.tv.core.vpn.KkVpn.init(this)
+        // Kable Killers Music: the chosen YouTube content region, ready before the first feed request.
+        runCatching { com.nuvio.tv.youtube.YouTubeContentRegion.apply(this) }
+        // Live TV: the Kable Killers playlist (your add-ons' US channels), served on this device.
+        runCatching { kkLiveServer.start() }
         cacheCleaner.runStartupCleanup()
         SentryInitializer.start(this, sentrySettingsDataStore)
         PluginRuntimeHooks.onApplicationCreate(this)
