@@ -101,6 +101,9 @@ class KkLiveChannels @Inject constructor(
         if (SportsAddonCatalogs.isPenguPlay(addon)) {
             // ~190 groups: only its clean channel lists, not the PPV / team / fixture groups.
             SportsAddonCatalogs.penguChannelLists.mapNotNull { id -> addon.catalogs.firstOrNull { it.id == id } }
+        } else if (SportsAddonCatalogs.isPlavio(addon) && SportsAddonCatalogs.plavioChannelLists(addon).isNotEmpty()) {
+            // Plavio: its channel lists (SportsFree, Pluto TV groups), not its game fixture lists.
+            SportsAddonCatalogs.plavioChannelLists(addon)
         } else addon.catalogs.filter { catalog ->
             catalog.apiType.lowercase() in liveTypes &&
                 !notChannels.containsMatchIn("${catalog.id} ${catalog.name}") &&
@@ -154,7 +157,9 @@ class KkLiveChannels @Inject constructor(
                 async {
                     val catalogText = "${catalog.id} ${catalog.name}"
                     if (otherCountry.containsMatchIn(catalog.name) && !usLabel.containsMatchIn(catalog.name)) return@async emptyList()
-                    val catalogIsUs = usLabel.containsMatchIn(catalogText)
+                    // Plavio's Pluto TV groups are US channels; its SportsFree channels keep the normal filter.
+                    val catalogIsUs = usLabel.containsMatchIn(catalogText) ||
+                        (SportsAddonCatalogs.isPlavio(addon) && SportsAddonCatalogs.isPlavioUsList(catalog))
                     val genreExtra = catalog.extra.firstOrNull { it.name == "genre" }
                     val usGenres = genreExtra?.options.orEmpty().filter { usLabel.containsMatchIn(it) && !otherCountry.containsMatchIn(it) }
                     // Lists split by country: only the US ones. Split by kind (News, Sports…): each one.
@@ -437,12 +442,17 @@ class KkLiveChannels @Inject constructor(
     private suspend fun searchSources(addons: List<Addon>, name: String): List<KkChannelSource> = coroutineScope {
         val want = kkKey(name)
         addons.flatMap { addon ->
-            addon.catalogs.filter { catalog ->
+            val plavio = SportsAddonCatalogs.isPlavio(addon)
+            // Plavio's first lists are games, not channels: search its channel lists, SportsFree first.
+            val searchable = if (plavio) {
+                SportsAddonCatalogs.plavioChannelLists(addon).sortedBy { if (SportsAddonCatalogs.isPlavioUsList(it)) 1 else 0 }
+            } else addon.catalogs
+            searchable.filter { catalog ->
                 catalog.apiType.lowercase() in liveTypes &&
                     catalog.extra.any { it.name == "search" } &&
                     catalog.extra.none { it.isRequired && it.name !in setOf("search", "skip") } &&
                     addon.resources.any { it.name == "stream" && (it.types.isEmpty() || catalog.apiType in it.types) }
-            }.take(2).map { catalog ->
+            }.take(if (plavio) 3 else 2).map { catalog ->
                 async {
                     val items = requests.withPermit {
                         withTimeoutOrNull(6_000) {

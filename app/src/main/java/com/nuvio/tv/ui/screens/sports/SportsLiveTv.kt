@@ -44,6 +44,12 @@ class SportsLiveTv @Inject constructor(
             val ids = if (label === eventLabel) SportsAddonCatalogs.penguEventLists
             else SportsAddonCatalogs.penguChannelLists.take(2)
             ids.mapNotNull { id -> addon.catalogs.firstOrNull { it.id == id } }
+        } else if (SportsAddonCatalogs.isPlavio(addon) &&
+            (SportsAddonCatalogs.plavioEventLists(addon) + SportsAddonCatalogs.plavioSportsChannelLists(addon)).isNotEmpty()
+        ) {
+            // Plavio: its live-now game lists, or its sports channel lists, not its ~40 groups.
+            if (label === eventLabel) SportsAddonCatalogs.plavioEventLists(addon)
+            else SportsAddonCatalogs.plavioSportsChannelLists(addon)
         } else addon.catalogs.filter { catalog ->
             val text = "${catalog.id} ${catalog.name}"
             catalog.apiType in liveTypes && !replayLabel.containsMatchIn(text) && label.containsMatchIn(text) &&

@@ -5,6 +5,7 @@ import com.nuvio.tv.domain.model.AddonResource
 import com.nuvio.tv.domain.model.CatalogDescriptor
 import com.nuvio.tv.domain.model.ContentType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -38,6 +39,39 @@ class SportsAddonCatalogsTest {
         assertTrue("pp-live-ppv" !in ids)
         assertTrue("pp-live-league-nfl" !in ids)
         assertTrue(SportsAddonCatalogs.routes(addon, SportsLeague.NBA, replays = true).isEmpty())
+    }
+
+    @Test
+    fun plavioUsesOnlyTheSportsListsAndLiveNow() {
+        val nfl = catalog("plaviohd-live-american-football", "tv", "American Football")
+        val liveNow = catalog("plaviohd-live-tv", "tv", "Live Now")
+        val channels = catalog("plaviohd-live-sportsfree-channels", "tv", "SportsFree Channels")
+        val plutoNews = catalog("plaviohd-live-pluto-news", "tv", "Pluto TV News")
+        val plavio = addon(
+            "community.plaviohd.private", "PlavioLive",
+            liveNow, catalog("plaviohd-cricket", "tv", "Cricket"), nfl,
+            catalog("plaviohd-live-basketball", "tv", "Basketball"), channels, plutoNews,
+        )
+        assertTrue(SportsAddonCatalogs.isPlavio(plavio))
+        val routes = SportsAddonCatalogs.routes(plavio, SportsLeague.NFL)
+        assertTrue(nfl in routes && liveNow in routes && channels in routes)
+        assertTrue(plutoNews !in routes && routes.none { it.id == "plaviohd-cricket" || it.id == "plaviohd-live-basketball" })
+        assertEquals(listOf(channels, plutoNews), SportsAddonCatalogs.plavioChannelLists(plavio))
+        assertTrue(SportsAddonCatalogs.isPlavioUsList(plutoNews))
+        assertTrue(SportsAddonCatalogs.routes(plavio, SportsLeague.NFL, replays = true).isEmpty())
+    }
+
+    @Test
+    fun plavioWithoutPlavioCatalogIdsUsesTheGeneralRules() {
+        // Its catalog doesn't start with "plavio…-", so it isn't treated as the curated Plavio layout.
+        val sportsChannels = catalog("sports-channels", "channel", "Sports Channels")
+        val plavio = addon("org.plavio.live", "Plavio Live", sportsChannels)
+        val other = addon("example.pencari", "Pencari Live", sportsChannels)
+        assertFalse(SportsAddonCatalogs.isPlavio(plavio))
+        assertEquals(
+            SportsAddonCatalogs.routes(other, SportsLeague.NBA).map { it.id },
+            SportsAddonCatalogs.routes(plavio, SportsLeague.NBA).map { it.id },
+        )
     }
 
     @Test
