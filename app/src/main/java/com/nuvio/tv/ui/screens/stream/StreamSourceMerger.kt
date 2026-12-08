@@ -45,7 +45,7 @@ internal object StreamSourceMerger {
     /** The small "where it came from" label: the add-on or plugin (and AIOStreams' inner source). */
     fun sourceLabel(stream: Stream): String {
         val addon = stream.addonName.trim()
-        val inner = stream.clientResolve?.raw?.indexer?.trim()
+        val inner = stream.clientResolve?.stream?.raw?.indexer?.trim()
             ?.takeIf { it.isNotEmpty() && !it.equals(addon, ignoreCase = true) }
         return if (inner != null) "$addon · $inner" else addon
     }
@@ -76,7 +76,7 @@ internal object StreamSourceMerger {
 
     /** 5 = 4K, 4 = 1440p, 3 = 1080p, 2 = 720p, 1 = SD, 0 = doesn't say. */
     internal fun resolutionTier(stream: Stream): Int {
-        val height = listOfNotNull(stream.clientResolve?.raw?.parsed?.resolution, label(stream), fileName(stream))
+        val height = listOfNotNull(stream.clientResolve?.stream?.raw?.parsed?.resolution, label(stream), fileName(stream))
             .firstNotNullOfOrNull { text -> LiveLinkChecker.advertisedHeight(text).takeIf { it > 0 } }
             ?: stream.qualityValue.takeIf { it in 240..4320 } ?: 0
         return when {
@@ -91,7 +91,7 @@ internal object StreamSourceMerger {
 
     internal fun sizeBytes(stream: Stream): Long? =
         stream.behaviorHints?.videoSize?.takeIf { it > 0 }
-            ?: stream.clientResolve?.raw?.size?.takeIf { it > 0 }
+            ?: stream.clientResolve?.stream?.raw?.size?.takeIf { it > 0 }
             ?: stream.debridCacheStatus?.cachedSize?.takeIf { it > 0 }
             ?: sizeInText(label(stream))
 
@@ -111,7 +111,7 @@ internal object StreamSourceMerger {
     private fun fileName(stream: Stream): String? =
         stream.behaviorHints?.filename?.takeIf { it.isNotBlank() }
             ?: stream.clientResolve?.filename?.takeIf { it.isNotBlank() }
-            ?: stream.clientResolve?.raw?.filename?.takeIf { it.isNotBlank() }
+            ?: stream.clientResolve?.stream?.raw?.filename?.takeIf { it.isNotBlank() }
             ?: stream.debridCacheStatus?.cachedName?.takeIf { it.isNotBlank() }
 
     private fun label(stream: Stream) = listOfNotNull(stream.name, stream.title, stream.description).joinToString(" ")
