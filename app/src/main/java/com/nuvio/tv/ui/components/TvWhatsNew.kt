@@ -58,6 +58,12 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.24" to listOf(
+            "Press Play and the app tests the links first, then starts the fastest working 1080p one. It never auto-plays an untested link (Settings → Playback → Auto-play best tested link).",
+            "New option: Merge all sources (Settings → Playback) shows every add-on's links in one list, duplicates removed, cached and sharpest first.",
+            "The next episode now counts down 10 seconds before it starts.",
+            "Sports Hub and Live TV search Plavio TV again.",
+        ),
         "1.1.23" to listOf(
             "Music: explicit versions are picked over clean ones (switch it off in Music settings → Prefer explicit versions).",
             "Music: artist pages start with their most popular songs.",
