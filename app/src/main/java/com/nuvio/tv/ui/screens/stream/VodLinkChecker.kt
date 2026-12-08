@@ -83,12 +83,12 @@ internal object VodLinkChecker {
      * The picture a link can really deliver here: a 4K link that downloads (or an internet connection
      * that runs) too slowly for 4K counts as the best quality it can keep up with.
      */
-    private fun effectiveHeight(stream: Stream): Int {
-        val height = LiveLinkChecker.advertisedHeight(label(stream))
+    fun effectiveHeight(stream: Stream, advertised: Int = LiveLinkChecker.advertisedHeight(label(stream))): Int {
+        val height = advertised
         val linkMbps = probe(stream)?.mbps?.takeIf { it > 0 } ?: return height
         val can = minOf(linkMbps, connectionMbps() ?: Double.MAX_VALUE)
         if (needMbps(height) <= can) return height
-        return listOf(1440, 1080, 720, 480).firstOrNull { it < height && needMbps(it) <= can }?.let { it - 1 } ?: 0
+        return listOf(1440, 1080, 720, 480).firstOrNull { it < height && needMbps(it) <= can } ?: 0
     }
 
     /** Sharpest it can really play first, then the fastest download. */
@@ -105,19 +105,45 @@ internal object VodLinkChecker {
     private var worker: Job? = null
 
     /** Queues up to 18 of the list's untested links (best quality first) and tests them six at a time. */
+    /**
+     * Set while "Best tested link" auto-play is the mode: 1080p links are tested first (then
+     * 4K/1440p, 720p, unknown, SD), since that's what it wants to play.
+     */
+    @Volatile var preferFullHd = false
+
+    private fun priority(stream: Stream): Int {
+        val height = LiveLinkChecker.advertisedHeight(label(stream))
+        if (!preferFullHd) return height
+        return when {
+            height in 1080 until 1440 -> 5
+            height >= 1440 -> 4
+            height >= 720 -> 3
+            height == 0 -> 2
+            else -> 1
+        }
+    }
+
+    /** Tests still queued or running. */
+    fun isBusy(): Boolean = synchronized(lock) { pending.isNotEmpty() || inFlight.isNotEmpty() || worker?.isActive == true }
+
+    /** The add-on says the debrid service already has it ("[RD+]", "+]", "⚡", "cached", "instant"). */
+    fun isCached(stream: Stream): Boolean =
+        cachedMark.containsMatchIn(label(stream)) ||
+            stream.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CACHED
+
     fun check(streams: List<Stream>) {
         val time = System.currentTimeMillis()
         val wanted = streams
             .mapNotNull { s -> keyOf(s)?.let { k -> Triple(k, s, urlOf(s)!!) } }
             .distinctBy { it.first }
             .filter { (k, _, _) -> results[k]?.let { time - it.second > TTL_MILLIS } ?: true }
-            .sortedByDescending { LiveLinkChecker.advertisedHeight(label(it.second)) }
+            .sortedByDescending { priority(it.second) }
             .take(MAX_TESTS)
         if (wanted.isEmpty()) return
         synchronized(lock) {
             wanted.forEach { (k, s, url) ->
                 if (k !in inFlight && k !in pending) {
-                    pending[k] = Triple(url, headersOf(s), LiveLinkChecker.advertisedHeight(label(s)))
+                    pending[k] = Triple(url, headersOf(s), priority(s))
                 }
             }
             // Keep the queue short: the sharpest links matter most.

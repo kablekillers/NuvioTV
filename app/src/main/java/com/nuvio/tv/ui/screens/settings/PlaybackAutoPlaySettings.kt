@@ -80,10 +80,32 @@ internal fun PlaybackStreamSelectionSection(
         settings.streamAutoPlaySource
     }
 
+    SettingsToggleRow(
+        title = "Auto-play best tested link",
+        subtitle = "Tests the links first and plays the fastest working 1080p one, like a streaming app. Off: you pick from the list.",
+        checked = settings.streamAutoPlayMode == StreamAutoPlayMode.BEST_TESTED,
+        onToggle = {
+            onUpdate {
+                setStreamAutoPlayMode(
+                    if (settings.streamAutoPlayMode == StreamAutoPlayMode.BEST_TESTED) StreamAutoPlayMode.MANUAL
+                    else StreamAutoPlayMode.BEST_TESTED
+                )
+            }
+        }
+    )
+
+    SettingsToggleRow(
+        title = "Merge all sources",
+        subtitle = "Movies and episodes: one list with every add-on's and plugin's links, duplicates removed, cached and sharpest first.",
+        checked = settings.mergeAllSources,
+        onToggle = { onUpdate { setMergeAllSources(!settings.mergeAllSources) } }
+    )
+
     SettingsActionRow(
         title = stringResource(R.string.autoplay_stream_selection),
         subtitle = null,
         value = when (settings.streamAutoPlayMode) {
+            StreamAutoPlayMode.BEST_TESTED -> "Best tested link"
             StreamAutoPlayMode.MANUAL -> stringResource(R.string.autoplay_mode_manual)
             StreamAutoPlayMode.FIRST_STREAM -> stringResource(R.string.autoplay_mode_first)
             StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.autoplay_mode_regex)
@@ -438,6 +460,11 @@ private fun StreamAutoPlayModeDialog(
     onDismiss: () -> Unit
 ) {
     val options = listOf(
+        SettingsPickerOption(
+            StreamAutoPlayMode.BEST_TESTED,
+            "Best tested link",
+            "Tests the links first and plays the fastest working 1080p one. Never plays an untested link: if none pass, you pick from the list."
+        ),
         SettingsPickerOption(StreamAutoPlayMode.MANUAL, stringResource(R.string.autoplay_mode_manual), stringResource(R.string.autoplay_mode_manual_desc)),
         SettingsPickerOption(StreamAutoPlayMode.FIRST_STREAM, stringResource(R.string.autoplay_mode_first), stringResource(R.string.autoplay_mode_first_desc)),
         SettingsPickerOption(StreamAutoPlayMode.REGEX_MATCH, stringResource(R.string.autoplay_mode_regex), stringResource(R.string.autoplay_mode_regex_desc))

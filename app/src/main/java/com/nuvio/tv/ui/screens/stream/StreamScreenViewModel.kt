@@ -73,6 +73,8 @@ import javax.inject.Inject
 
 private const val TAG = "StreamScreenViewModel"
 private const val DIRECT_AUTOPLAY_HARD_TIMEOUT_MS = 60_000L
+/** Longest "Best tested link" waits for a link to pass its test before showing the list. */
+private const val BEST_TESTED_DEADLINE_MS = 15_000L
 private const val STREAM_FILTER_PAGE_SIZE = 100
 
 @HiltViewModel
@@ -218,7 +220,7 @@ class StreamScreenViewModel @Inject constructor(
                         val updatedAllStreams = updatedAddonStreams.flatMap { it.streams }
                         val currentFilter = state.selectedAddonFilter
                         val fullFiltered = if (currentFilter == null) {
-                            updatedAllStreams
+                            allSourcesList(updatedAllStreams)
                         } else {
                             updatedAllStreams.filter { it.addonName == currentFilter }
                         }
@@ -394,6 +396,18 @@ class StreamScreenViewModel @Inject constructor(
                 autoPlayHandledForSession = true
             }
 
+            // "Best tested link" (movies and episodes only: live channels keep their own ⚡/Verified
+            // lists, so they open the list as in Manual mode).
+            val liveContent = LiveLinkChecker.appliesTo(contentType)
+            val bestTestedMode = playerSettings.streamAutoPlayMode == StreamAutoPlayMode.BEST_TESTED
+            if (bestTestedMode && liveContent) directAutoPlayFlowEnabledForSession = false
+            val bestTestedFlow = bestTestedMode && !liveContent
+            mergeAllSourcesForSession = playerSettings.mergeAllSources && !liveContent
+            updateUiStateIfChanged { it.copy(mergedSources = mergeAllSourcesForSession) }
+            VodLinkChecker.preferFullHd = bestTestedFlow
+            com.nuvio.tv.core.player.BestLinkPicker.viewing = videoId to title
+            var allSourcesLoaded = false
+
             val directFlowActive = directAutoPlayFlowEnabledForSession
             var resolvedAutoPlayTarget = false
 
@@ -536,6 +550,8 @@ class StreamScreenViewModel @Inject constructor(
 
                 val allStreams = mergedAddonStreams.flatMap { it.streams }
                 val availableAddons = mergedAddonStreams.map { it.addonName }
+                // Movies and episodes: test links in the background as each source answers (plugins too).
+                if (!liveContent && allStreams.isNotEmpty()) VodLinkChecker.check(allStreams)
 
                 // Early binge group match: if we have a persisted binge group, try to
                 // match it immediately on every emission without waiting for all addons.
@@ -558,7 +574,9 @@ class StreamScreenViewModel @Inject constructor(
                 // configured timeout has elapsed. This gives slower addons a
                 // chance to return higher-quality streams before the selector
                 // picks from whatever is available.
-                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && isAllLoaded
+                // Best tested link: any update may start a clearly good tested 1080p link right away;
+                // anything else waits for the tester loop below.
+                val shouldAutoSelect = !autoPlayHandledForSession && !resolvedAutoPlayTarget && (isAllLoaded || bestTestedFlow)
                 val selectedAutoPlayStream = if (earlyBingeGroupMatch != null) {
                     earlyBingeGroupMatch
                 } else if (!shouldAutoSelect) {
@@ -574,7 +592,11 @@ class StreamScreenViewModel @Inject constructor(
                         selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                         preferredBingeGroup = persistedBingeGroup,
                         preferBingeGroupInSelection = persistedBingeGroup != null
-                    )
+                    )?.takeUnless { pick ->
+                        // A tested link from last time's binge group starts at once; others wait unless strong.
+                        bestTestedFlow && !com.nuvio.tv.core.player.BestLinkPicker.isStrong(pick) &&
+                            (persistedBingeGroup == null || pick.behaviorHints?.bingeGroup != persistedBingeGroup)
+                    }
                 }
                 if (selectedAutoPlayStream != null) {
                     resolvedAutoPlayTarget = true
@@ -582,7 +604,7 @@ class StreamScreenViewModel @Inject constructor(
 
                 val currentFilter = _uiState.value.selectedAddonFilter
                 val fullFiltered = if (currentFilter == null) {
-                    allStreams
+                    allSourcesList(allStreams)
                 } else {
                     allStreams.filter { it.addonName == currentFilter }
                 }
@@ -691,7 +713,7 @@ class StreamScreenViewModel @Inject constructor(
                                 }
                                 val currentFilter = state.selectedAddonFilter
                                 val fullFiltered = if (currentFilter == null) {
-                                    updatedAllStreams
+                                    allSourcesList(updatedAllStreams)
                                 } else {
                                     updatedAllStreams.filter { it.addonName == currentFilter }
                                 }
@@ -817,13 +839,16 @@ class StreamScreenViewModel @Inject constructor(
                         }
                     }
                 }
+                allSourcesLoaded = true
                 // All addons finished — run auto-select if not yet triggered
                 if (!autoSelectTriggered) {
                     autoSelectTriggered = true
                     lastSuccessData?.let { applySuccess(it, isAllLoaded = true) }
                 }
                 markRemainingSourceChipsAsError()
-                if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget) {
+                // Best tested link: every source answered, but tests may still be running; the
+                // tester loop below settles once they're in.
+                if (directAutoPlayFlowEnabledForSession && !resolvedAutoPlayTarget && !bestTestedFlow) {
                     directAutoPlayFlowEnabledForSession = false
                     // All addons finished with no instant stream to auto-play: drop the loader and
                     // reveal the manual picker now instead of holding until the hard timeout. Clear
@@ -848,42 +873,93 @@ class StreamScreenViewModel @Inject constructor(
             // - unlimited: check each addon response as it arrives; if a match
             //   is found use it immediately; otherwise keep waiting until all
             //   addons finish or the hard timeout (60s) forces a fallback.
-            val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
-            if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
-                delay(timeoutMs)
-            }
-            timeoutElapsed = true
-            val directDebridLoadedByTimeout = !directDebridAvailable ||
-                lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
-            if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
-                applySuccess(lastSuccessData, isAllLoaded = true)
-                if (resolvedAutoPlayTarget) {
-                    autoSelectTriggered = true
-                }
-            }
-
-            // For instant/bounded timeout: if streams arrived but no auto-play
-            // target was resolved, tear down the overlay immediately so the
-            // user sees the stream picker.
-            // For unlimited: keep the overlay — we continue checking as more
-            // addons respond until the hard timeout below.
-            if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null && !isUnlimitedTimeout) {
-                // If torrents are still pending cache check, the next emission
-                // will carry the result — don't tear down yet.
-                val hasCheckingTorrents = lastSuccessData?.any { group ->
-                    group.streams.any { s ->
-                        s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
-                    }
-                } == true
-                if (!hasCheckingTorrents) {
-                    autoPlayHandledForSession = true
-                    directAutoPlayFlowEnabledForSession = false
-                    updateUiStateIfChanged {
-                        it.copy(
-                            isDirectAutoPlayFlow = false,
-                            showDirectAutoPlayOverlay = false,
-                            directAutoPlayMessage = null
+            if (bestTestedFlow && directFlowActive) {
+                // Best tested link: waits for the background link tests (1080p links are tested
+                // first), then plays the best link that passed. A clearly good tested 1080p link
+                // starts at once; otherwise it settles when every source answered and the tester
+                // has been idle for 1 s, or after 15 s. Nothing passed: the link list is shown.
+                val started = System.currentTimeMillis()
+                var quietSince = 0L
+                while (!resolvedAutoPlayTarget && directAutoPlayFlowEnabledForSession && !autoPlayHandledForSession) {
+                    delay(400)
+                    val now = System.currentTimeMillis()
+                    val idle = allSourcesLoaded && !VodLinkChecker.isBusy()
+                    quietSince = if (idle) (if (quietSince == 0L) now else quietSince) else 0L
+                    val settle = (quietSince > 0L && now - quietSince >= 1_000L) || now - started >= BEST_TESTED_DEADLINE_MS
+                    val data = lastSuccessData
+                    val pick = data?.let {
+                        val ordered = StreamAutoPlaySelector.orderAddonStreams(it, installedAddonOrder, preferredServerNames)
+                        StreamAutoPlaySelector.selectAutoPlayStream(
+                            streams = ordered.flatMap { group -> group.streams },
+                            mode = StreamAutoPlayMode.BEST_TESTED,
+                            regexPattern = playerSettings.streamAutoPlayRegex,
+                            source = playerSettings.streamAutoPlaySource,
+                            installedAddonNames = installedAddonOrder.toSet(),
+                            selectedAddons = playerSettings.streamAutoPlaySelectedAddons,
+                            selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
+                            preferredBingeGroup = persistedBingeGroup,
+                            preferBingeGroupInSelection = persistedBingeGroup != null
                         )
+                    }
+                    if (pick != null && (settle || com.nuvio.tv.core.player.BestLinkPicker.isStrong(pick))) {
+                        resolvedAutoPlayTarget = true
+                        autoSelectTriggered = true
+                        updateUiStateIfChanged { it.copy(autoPlayStream = pick, showDirectAutoPlayOverlay = true) }
+                        break
+                    }
+                    if (settle) {
+                        autoPlayHandledForSession = true
+                        directAutoPlayFlowEnabledForSession = false
+                        updateUiStateIfChanged {
+                            it.copy(
+                                isLoading = false,
+                                isDirectAutoPlayFlow = false,
+                                showDirectAutoPlayOverlay = false,
+                                directAutoPlayMessage = null
+                            )
+                        }
+                        externalPlaybackTracker.releaseAutoNextOverlay(forceRelease = true)
+                        break
+                    }
+                }
+            } else {
+                val timeoutMs = playerSettings.streamAutoPlayTimeoutSeconds * 1_000L
+                if (PlayerSettings.isBoundedTimeout(playerSettings.streamAutoPlayTimeoutSeconds)) {
+                    delay(timeoutMs)
+                }
+                timeoutElapsed = true
+                val directDebridLoadedByTimeout = !directDebridAvailable ||
+                    lastSuccessData?.any { it.addonName in directDebridSourceNames } == true
+                if (!autoSelectTriggered && lastSuccessData != null && directDebridLoadedByTimeout) {
+                    applySuccess(lastSuccessData, isAllLoaded = true)
+                    if (resolvedAutoPlayTarget) {
+                        autoSelectTriggered = true
+                    }
+                }
+
+                // For instant/bounded timeout: if streams arrived but no auto-play
+                // target was resolved, tear down the overlay immediately so the
+                // user sees the stream picker.
+                // For unlimited: keep the overlay — we continue checking as more
+                // addons respond until the hard timeout below.
+                if (directFlowActive && !resolvedAutoPlayTarget && lastSuccessData != null && !isUnlimitedTimeout) {
+                    // If torrents are still pending cache check, the next emission
+                    // will carry the result — don't tear down yet.
+                    val hasCheckingTorrents = lastSuccessData?.any { group ->
+                        group.streams.any { s ->
+                            s.isTorrent() && s.debridCacheStatus?.state == com.nuvio.tv.domain.model.StreamDebridCacheState.CHECKING
+                        }
+                    } == true
+                    if (!hasCheckingTorrents) {
+                        autoPlayHandledForSession = true
+                        directAutoPlayFlowEnabledForSession = false
+                        updateUiStateIfChanged {
+                            it.copy(
+                                isDirectAutoPlayFlow = false,
+                                showDirectAutoPlayOverlay = false,
+                                directAutoPlayMessage = null
+                            )
+                        }
                     }
                 }
             }
@@ -1187,6 +1263,21 @@ class StreamScreenViewModel @Inject constructor(
         return parseRuntimeMinutes(meta.runtime)
     }
 
+    /** "Merge all sources" is on for this movie / episode list (never for live channels). */
+    @Volatile private var mergeAllSourcesForSession = false
+
+    /**
+     * The "all add-ons" list: as the add-ons gave it, or with "Merge all sources" one list with
+     * duplicates removed, cached / sharpest / biggest first, and links that played here before on top.
+     */
+    private fun allSourcesList(all: List<Stream>): List<Stream> {
+        if (!mergeAllSourcesForSession) return all
+        val merged = StreamSourceMerger.merge(all)
+        return merged.sortedByDescending {
+            com.nuvio.tv.core.links.LinkMemory.score(videoId, title, it.addonName, it.name ?: it.addonName)
+        }
+    }
+
     private fun filterByAddon(addonName: String?) {
         streamFilterExpandJob?.cancel()
         updateUiStateIfChanged { state ->
@@ -1194,7 +1285,7 @@ class StreamScreenViewModel @Inject constructor(
                 return@updateUiStateIfChanged state
             }
             val fullFiltered = if (addonName == null) {
-                state.allStreams
+                allSourcesList(state.allStreams)
             } else {
                 state.allStreams.filter { it.addonName == addonName }
             }

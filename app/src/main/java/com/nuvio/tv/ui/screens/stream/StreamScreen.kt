@@ -473,6 +473,7 @@ fun StreamScreen(
                     error = uiState.error,
                     streams = listedStreams,
                     topWorkingCount = topWorking.size,
+                    mergedSources = uiState.mergedSources && uiState.selectedAddonFilter == null,
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
@@ -764,6 +765,7 @@ private fun RightStreamSection(
     badgePlacement: StreamBadgePlacement,
     hasBadgeRules: Boolean = false,
     topWorkingCount: Int = 0,
+    mergedSources: Boolean = false,
     onAddonFilterSelected: (String?) -> Unit,
     onRefresh: () -> Unit,
     onStreamSelected: (Stream) -> Unit,
@@ -953,6 +955,7 @@ private fun RightStreamSection(
                             badgePlacement = badgePlacement,
                             hasBadgeRules = hasBadgeRules,
                             topWorkingCount = topWorkingCount,
+                            mergedSources = mergedSources,
                             onAddonFilterSelected = { onAddonFilterSelectedGuarded(it) },
                             orderedAddonNames = orderedAddonNames,
                             onRequestChipFocus = { requestChipFocus(it) },
@@ -1072,6 +1075,7 @@ private fun StreamsList(
     badgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
     hasBadgeRules: Boolean = false,
     topWorkingCount: Int = 0,
+    mergedSources: Boolean = false,
     onAddonFilterSelected: (String?) -> Unit = {},
     orderedAddonNames: List<String> = emptyList(),
     onRequestChipFocus: (Int) -> Unit = {},
@@ -1227,6 +1231,7 @@ private fun StreamsList(
             Box(modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs)) {
                 StreamCard(
                     stream = stream,
+                    sourceLabel = if (mergedSources) StreamSourceMerger.sourceLabel(stream) else null,
                     showFileSizeBadges = showFileSizeBadges,
                     showAddonLogo = showAddonLogo,
                     badgePlacement = badgePlacement,
@@ -1260,6 +1265,8 @@ private fun StreamsList(
 @Composable
 private fun StreamCard(
     stream: Stream,
+    /** Merged source list: a small "where it came from" label above the link name. */
+    sourceLabel: String? = null,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -1364,6 +1371,15 @@ private fun StreamCard(
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
                 }
 
+                if (!sourceLabel.isNullOrBlank()) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NuvioTheme.colors.Primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = streamName,
                     modifier = Modifier.align(streamName.contentTextDirection().toAbsoluteAlignment()),
