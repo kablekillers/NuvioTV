@@ -58,6 +58,12 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.25" to listOf(
+            "Fixed the app staying on a black screen or showing no catalogs when it opens (especially on Onn sticks). Press any button to skip the intro.",
+            "Catalogs that didn't load at startup now load by themselves once the internet is back.",
+            "Episodes play the next one automatically with no \"Still watching?\" question.",
+            "If a movie or episode link slows down while playing, the app switches to the next best tested link.",
+        ),
         "1.1.24" to listOf(
             "Press Play and the app tests the links first, then starts the fastest working 1080p one. It never auto-plays an untested link (Settings → Playback → Auto-play best tested link).",
             "New option: Merge all sources (Settings → Playback) shows every add-on's links in one list, duplicates removed, cached and sharpest first.",
