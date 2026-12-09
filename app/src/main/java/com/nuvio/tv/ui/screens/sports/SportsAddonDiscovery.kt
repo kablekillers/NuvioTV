@@ -58,7 +58,7 @@ class SportsAddonDiscovery @Inject constructor(
         onPartial: ((List<SportsCatalogMatch>) -> Unit)? = null,
         onProgress: ((done: Int, total: Int) -> Unit)? = null,
     ): DiscoveryResult {
-        val addons = addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
+        val addons = addonRepository.getInstalledAddons().first().filter { it.enabled }
         // Keyed by game IDs (not scores), so live score refreshes and re-opening
         // the same game reuse the last search instead of hitting every add-on again.
         val key = listOf(
@@ -319,7 +319,7 @@ class SportsAddonDiscovery @Inject constructor(
     }
 
     private suspend fun findNflChannelsUncached(): List<SportsCatalogMatch> = withContext(Dispatchers.Default) {
-        val addons = addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
+        val addons = addonRepository.getInstalledAddons().first().filter { it.enabled }
         val limit = Semaphore(8)
         val requests = addons.flatMap { addon ->
             // PenguPlay: search its channel list instead of reading its first ten groups.

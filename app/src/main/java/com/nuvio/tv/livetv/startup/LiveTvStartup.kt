@@ -91,28 +91,6 @@ object StartPage {
         Screen.YouTube.route, Screen.Music.route
     )
 
-    /** The page to open on, or null for Home. */
-    fun cachedRoute(context: Context): String? = runCatching {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-    }.getOrNull()?.takeIf { it in ROUTES }
-
-    /** The page for a setting ([LiveTvSettings.openOn]); null for Home. Live TV only while it's in the menu. */
-    fun routeFor(s: com.nuvio.tv.livetv.model.LiveTvSettings, sportsOn: Boolean = true): String? {
-        val off = com.nuvio.tv.livetv.calendar.SideMenuPages.hidden(s.sideMenuHidden)
-        // Only pages that are switched on (Settings → Menu & Features); otherwise Home.
-        return when (s.openOn) {
-            "YOUTUBE" -> Screen.YouTube.route.takeIf { com.nuvio.tv.livetv.calendar.SideMenuPages.YOUTUBE !in off }
-            "MUSIC" -> Screen.Music.route.takeIf { com.nuvio.tv.livetv.calendar.SideMenuPages.MUSIC !in off }
-            "LIVE_TV" -> Screen.LiveTv.route.takeIf { s.showInSidebar }
-            "ON_DEMAND" -> Screen.OnDemand.route.takeIf { s.onDemandEnabled && s.onDemandInSidebar }
-            "SPORTS" -> Screen.Sports.route.takeIf { sportsOn }
-            "CALENDAR" -> Screen.Calendar.route.takeIf { com.nuvio.tv.livetv.calendar.SideMenuPages.CALENDAR !in off }
-            "LIBRARY" -> Screen.Library.route.takeIf { com.nuvio.tv.livetv.calendar.SideMenuPages.LIBRARY !in off }
-            "SEARCH" -> Screen.Search.route.takeIf { com.nuvio.tv.livetv.calendar.SideMenuPages.SEARCH !in off }
-            else -> null
-        }
-    }
-
     fun save(context: Context, route: String?) {
         runCatching {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

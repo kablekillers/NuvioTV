@@ -54,47 +54,11 @@ object OnDemandStreams {
     @Volatile
     var tabPosition: String = "LAST"
 
-    /** Puts the On Demand tab in its place, after Nuvio has ordered the addon tabs. */
-    fun placeTab(ordered: List<AddonStreams>, mine: AddonStreams): List<AddonStreams> = place(ordered, mine, tabPosition)
-
     /** Puts the On Demand group where it's set to go: first, after the first addon, or last. */
     private fun place(groups: List<AddonStreams>, mine: AddonStreams, position: String): List<AddonStreams> = when (position) {
         "FIRST" -> listOf(mine) + groups
         "AFTER_FIRST" -> groups.take(1) + mine + groups.drop(1)
         else -> groups + mine
-    }
-
-    fun withOnDemand(
-        context: Context,
-        source: Flow<NetworkResult<List<AddonStreams>>>,
-        type: String,
-        videoId: String,
-        season: Int?,
-        episode: Int?,
-        title: String,
-        year: String?
-    ): Flow<NetworkResult<List<AddonStreams>>> {
-        val entry = runCatching {
-            EntryPointAccessors.fromApplication(context.applicationContext, OnDemandEntryPoint::class.java)
-        }.getOrNull() ?: return source
-        // Your provider's copies, and where they go in the list (their tab, left to right): set
-        // in Live TV settings, last by default.
-        val onDemand = flow {
-            emit(emptyList<Stream>() to "LAST")
-            val position = runCatching { entry.liveTvPreferences().settings.first().onDemandStreamsPosition }.getOrDefault("LAST")
-            val found = runCatching { lookup(entry, type, videoId, season, episode, title, year) }.getOrDefault(emptyList())
-            if (found.isNotEmpty()) emit(found to position)
-        }
-        return combine(source, onDemand) { result, (extra, position) ->
-            when {
-                extra.isEmpty() -> result
-                result is NetworkResult.Success -> NetworkResult.Success(place(result.data, AddonStreams(GROUP_NAME, null, extra), position))
-                // No addon found anything (or they failed): your provider's copy is still offered,
-                // instead of "playback unavailable".
-                result is NetworkResult.Error -> NetworkResult.Success(listOf(AddonStreams(GROUP_NAME, null, extra)))
-                else -> result
-            }
-        }
     }
 
     private suspend fun lookup(

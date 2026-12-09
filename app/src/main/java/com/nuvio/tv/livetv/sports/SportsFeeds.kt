@@ -132,26 +132,7 @@ internal class SportsFeeds {
     fun tsdbGameRaw(tsdbEventId: String): String =
         if (!SportsCatalog.SHARED_DATA_ENABLED) "" else get(DATA_URL + "sportsdb/games/$tsdbEventId.json")
 
-    /** Any of our own data files by its full address (see [DATA_URL]). */
-    fun dataRaw(url: String): String = get(url)
-
     // ------------------------------------------------------------------ the shared ESPN schedule cache
-
-    /**
-     * One league's whole shared-cache file: a daily GitHub job asks ESPN so every TV doesn't have
-     * to. Null when the job hasn't reached this league yet, or nuvio-data can't be reached.
-     */
-    fun espnSharedRaw(leagueId: String): String? =
-        if (!SportsCatalog.SHARED_DATA_ENABLED) null
-        else runCatching { get(DATA_URL + "espn/" + safeFileId(leagueId) + ".json") }.getOrNull()
-
-    /**
-     * One day's ESPN scoreboard JSON out of a shared-cache file (as [espnSharedRaw] returns), if
-     * the shared job has reached that day and it isn't older than [maxAgeMs]. Null otherwise
-     * (the day isn't in the file yet, or it's gone stale) — the caller's cue to ask ESPN itself.
-     */
-    fun espnSharedDay(sharedRaw: String?, day: String, maxAgeMs: Long, now: Long): String? =
-        espnSharedDays(sharedRaw, listOf(day), maxAgeMs, now)[day]
 
     /**
      * Several days out of one shared-cache file, reading the file once. (A file holds about two

@@ -909,30 +909,6 @@ class CalendarRepository @Inject constructor(
     }
 
     /**
-     * One episode as the Calendar sees it (when it airs, on which of your channels), for its
-     * menu on the show's page. Null when TVmaze doesn't know the show or the episode.
-     */
-    suspend fun episodeEntry(videoId: String, season: Int, episode: Int): CalendarEntry? = kotlinx.coroutines.withContext(Dispatchers.IO) { episodeEntryNow(videoId, season, episode) }
-
-    private suspend fun episodeEntryNow(videoId: String, season: Int, episode: Int): CalendarEntry? = runCatching {
-        val contentId = if (videoId.startsWith("tmdb:")) videoId.split(':').take(2).joinToString(":") else videoId.substringBefore(':')
-        _state.value.entries.firstOrNull {
-            it.kind == CalendarKind.EPISODE && it.contentId == contentId && it.season == season &&
-                it.episode != null && episode in it.episode..(it.lastEpisode ?: it.episode)
-        }?.let { return@runCatching rematchNow(it) }
-        val imdb = contentId.takeIf { it.startsWith("tt") }
-        val tvmId = tvmazeOf(contentId) ?: sources.tvmazeId(imdb, tmdbOf(contentId)) ?: return@runCatching null
-        val data = sources.cachedShow(tvmId)?.takeIf { d -> d.episodes.any { it.season == season && it.number == episode } }
-            ?: sources.fetchShow(tvmId) ?: return@runCatching null
-        val ep = data.episodes.firstOrNull { it.season == season && it.number == episode } ?: return@runCatching null
-        val candidate = Candidate(contentId, "series", data.show.name, data.show.image, null, imdb ?: data.show.imdb, tmdbOf(contentId), null,
-            mutableSetOf(), null)
-        val e = episodesOf(candidate, data.copy(episodes = listOf(ep)), null, settings.value, LocalDate.of(1900, 1, 1), LocalDate.of(2999, 1, 1))
-            .firstOrNull() ?: return@runCatching null
-        withGuide(listOf(e), settings.value).first()
-    }.getOrNull()
-
-    /**
      * The channel saved for [e] (set for the show, or for its network), as words for the channel
      * list, and where it's kept (to forget it). Null when nothing's saved.
      */
@@ -948,21 +924,6 @@ class CalendarRepository @Inject constructor(
 
     /** A channel you told the Calendar to use: for a network ("Comedy Central"), or for one show. */
     data class SavedChannel(val pickKey: String, val label: String, val forShow: Boolean, val channel: String)
-
-    /** Every channel you've told the Calendar to use (Settings → Calendar → Saved Channels). */
-    fun savedChannels(): List<SavedChannel> {
-        val chans = liveRepo.channels.value.associateBy { it.key }
-        val names = (_state.value.entries + _airing.value.entries).associate { it.contentId to it.title } +
-            follows.value.associate { (it.imdbId ?: it.id) to it.name }
-        return channelPicks.value.map { (k, v) ->
-            val ch = chans[v]
-            val chText = ch?.let { c -> c.name + (c.group.takeIf { g -> g.isNotBlank() }?.let { g -> " ($g)" } ?: "") } ?: "a channel no longer in your playlist"
-            if (k.startsWith("show|")) {
-                val id = k.removePrefix("show|")
-                SavedChannel(k, names[id] ?: id, true, chText)
-            } else SavedChannel(k, k, false, chText)
-        }.sortedWith(compareBy<SavedChannel> { it.forShow }.thenBy { it.label.lowercase() })
-    }
 
     /** The network names as you'd write them (picks are kept by a squashed name). */
     fun networkLabel(e: CalendarEntry?): String? = e?.network
@@ -1484,45 +1445,6 @@ class CalendarRepository @Inject constructor(
     // ------------------------------------------------------------------ show pages
 
     private val infoMemo = HashMap<String, Pair<Long, CalendarShowInfo?>>()
-
-    /**
-     * A show's next episode (and when its coming ones air) for its details page. Uses what the
-     * Calendar already knows; otherwise looks the show up (kept for later).
-     */
-    suspend fun showInfo(id: String, imdbId: String?, type: String): CalendarShowInfo? {
-        if (!isSeries(type)) return null
-        val imdb = imdbId ?: id.takeIf { it.startsWith("tt") }
-        val memoKey = imdb ?: id
-        infoMemo[memoKey]?.let { (at, v) -> if (System.currentTimeMillis() - at < 10 * 60_000L) return v }
-        val info = runCatching {
-            val tvmId = tvmazeOf(id) ?: sources.tvmazeId(imdb, tmdbOf(id)) ?: return@runCatching null
-            var data = sources.cachedShow(tvmId)
-            if (data == null || stale(data)) data = sources.fetchShow(tvmId) ?: data
-            data ?: return@runCatching null
-            val now = System.currentTimeMillis()
-            fun whenOf(e: CalendarSources.Episode) = e.airMs ?: e.airDate?.atStartOfDay(ZoneId.systemDefault())?.toInstant()?.toEpochMilli()
-            val upcoming = data.episodes.filter { (whenOf(it) ?: 0L) > now - 2 * CalendarSources.HOUR }
-                .sortedWith(compareBy<CalendarSources.Episode> { it.season }.thenBy { it.number })
-            val next = upcoming.firstOrNull { e -> (whenOf(e) ?: 0L) > now - (e.runtime ?: 30) * 60_000L }
-            val candidate = Candidate(id, "series", data.show.name, data.show.image, null, imdb ?: data.show.imdb, tmdbOf(id), null,
-                mutableSetOf(), null)
-            val nextEntry = next?.let { n ->
-                episodesOf(candidate, data.copy(episodes = data.episodes.filter { it.season == n.season && it.number >= n.number }),
-                    null, settings.value, LocalDate.now().minusDays(1), LocalDate.now().plusYears(2)).firstOrNull()
-            }?.let { withGuide(listOf(it), settings.value).first() }
-            val status = when {
-                next != null -> null
-                data.show.status.equals("Ended", true) -> "Ended"
-                data.show.status.equals("To Be Determined", true) -> "Waiting for news of another season"
-                data.show.status.equals("Running", true) -> "No new episodes announced yet"
-                data.show.status.equals("In Development", true) -> "In development"
-                else -> null
-            }
-            CalendarShowInfo(nextEntry, status, upcoming.mapNotNull { e -> whenOf(e)?.let { (e.season to e.number) to it } }.toMap())
-        }.getOrNull()
-        infoMemo[memoKey] = System.currentTimeMillis() to info
-        return info
-    }
 
     /** A movie's release dates (theaters, at home, disc), for its details page. */
     internal suspend fun movieDates(id: String, imdbId: String?): CalendarSources.MovieDates? = runCatching {

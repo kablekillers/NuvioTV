@@ -154,9 +154,6 @@ internal object SmbClient {    private val contexts = ConcurrentHashMap<String, 
         return if (clean.isEmpty()) base else SmbFile(base, clean)
     }
 
-    fun recordingDir(config: SmbConfig, id: String): SmbFile =
-        SmbFile(config.baseUrl + SmbConfig.encode(id) + "/", context(config))
-
     fun test(config: SmbConfig): Result<String> = runCatching {
         val dir = file(config, "")
         dir.mkdirs()
@@ -186,34 +183,6 @@ internal object SmbClient {    private val contexts = ConcurrentHashMap<String, 
             }
         }
     }
-
-    /** Copies a whole recording folder down from the share, keeping its layout. */
-    fun downloadTree(config: SmbConfig, relative: String, targetDir: File): Boolean = runCatching {
-        val root = file(config, relative)
-        if (!root.exists()) return@runCatching false
-        targetDir.mkdirs()
-        fun copy(resource: SmbFile, out: File) {
-            if (resource.isDirectory) {
-                out.mkdirs()
-                resource.listFiles().orEmpty().forEach { child ->
-                    copy(child, File(out, child.name.trimEnd('/')))
-                }
-            } else {
-                out.parentFile?.mkdirs()
-                resource.openInputStream().use { input ->
-                    out.outputStream().use { output -> input.copyTo(output, 256 * 1024) }
-                }
-            }
-        }
-        copy(root, targetDir)
-        true
-    }.getOrDefault(false)
-
-    fun sizeOfTree(config: SmbConfig, relative: String): Long = runCatching {
-        fun size(resource: SmbFile): Long =
-            if (resource.isDirectory) resource.listFiles().orEmpty().sumOf(::size) else resource.length()
-        size(file(config, relative))
-    }.getOrDefault(0L)
 
     fun deleteRecursively(config: SmbConfig, relative: String) {
         val root = runCatching { file(config, relative) }.getOrNull() ?: return

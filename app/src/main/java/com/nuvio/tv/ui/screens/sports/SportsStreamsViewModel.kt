@@ -88,10 +88,6 @@ class SportsStreamsViewModel @Inject constructor(
         }
     }
 
-    /** Tests a card's links (US Channels, Live Events, NFL Channels, search). */
-    suspend fun testLinks(list: List<SportsCatalogMatch>, max: Int) =
-        runCatching { SportsLinkVerifier.verify(streamRepository, list, max) }
-
     suspend fun browseLeague(league: SportsLeague, events: List<SportsEvent>, replays: Boolean): List<SportsCatalogMatch> =
         discovery.discoverLeague(league, events, replays)
 

@@ -17,10 +17,6 @@ object AppSettled {
     /** The app started (this process): the fallback when Home is never drawn (opened straight on Live TV). */
     private val startedAt = SystemClock.elapsedRealtime()
 
-    fun markDrawn() {
-        if (drawnAt.value == 0L) drawnAt.value = SystemClock.elapsedRealtime()
-    }
-
     /**
      * True once Home has been drawn [afterMs] ago, or, when it never is, [fallbackMs] after
      * the app started.

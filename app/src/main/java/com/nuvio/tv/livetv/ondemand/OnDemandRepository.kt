@@ -232,11 +232,6 @@ class OnDemandRepository @Inject constructor(
         }
     }
 
-    suspend fun awaitContentCheck() {
-        start()
-        contentCheckReady.await()
-    }
-
     /** Imports new providers and drops ones that were turned off (no re-download of the rest). */
     fun refreshSoon() {
         scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) { kotlinx.coroutines.delay(1_500); refresh(force = false) }
@@ -306,48 +301,6 @@ class OnDemandRepository @Inject constructor(
 
     /** The import running now is a routine re-import (see [OnDemandStatus.silent]). */
     @Volatile private var quietImport = false
-
-    /**
-     * No longer used: nothing in On Demand shows genres any more, so they're not looked up
-     * (this used to run after every import, for every title). Kept for reference only.
-     *
-     * Fills in genres in the background from TMDB, using the TMDB
-     * id most providers include for each title. Newest titles first, about 20 a second (well
-     * within TMDB's limits), and each title only once. Runs while the app is open; picks up
-     * where it left off next time.
-     */
-    fun startGenreFill() {
-        if (genreJob?.isActive == true) return
-        val key = com.nuvio.tv.BuildConfig.TMDB_API_KEY
-        if (key.isBlank()) return
-        // Low priority: it runs for a long time in the background, and mustn't slow the screen.
-        genreJob = scope.launch(com.nuvio.tv.livetv.data.BackgroundWork.quiet) {
-            var added = 0
-            var shownOnce = false
-            while (true) {
-                val batch = runCatching { db.needingGenres(40) }.getOrDefault(emptyList())
-                if (batch.isEmpty()) break
-                kotlinx.coroutines.coroutineScope {
-                    batch.chunked(10).map { part ->
-                        async {
-                            for (item in part) {
-                                val genres = tmdbGenres(item, key)
-                                runCatching { db.setGenre(item, genres.orEmpty()) }
-                                if (!genres.isNullOrBlank()) added++
-                                kotlinx.coroutines.delay(200) // 4 at a time × 5/s ≈ 20 a second
-                            }
-                        }
-                    }.forEach { it.await() }
-                }
-                val left = runCatching { db.countNeedingGenres() }.getOrDefault(0)
-                _genreProgress.value = if (left > 0) "Adding genres… ${"%,d".format(left)} to go" else null
-                // Show the first genres soon after you switch to By genre, then every few hundred.
-                if (added >= if (shownOnce) 400 else 40) { _genreUpdates.value++; added = 0; shownOnce = true }
-            }
-            _genreProgress.value = null
-            _genreUpdates.value++
-        }
-    }
 
     /** "Action, Comedy" from TMDB for one title, "" if it has none, null if TMDB didn't answer. */
     private fun tmdbGenres(item: VodItem, key: String): String? {
@@ -784,13 +737,6 @@ class OnDemandRepository @Inject constructor(
         else -> 0
     }
 
-    /** Genres from your addons' metadata, saved for titles the provider sent none for. */
-    suspend fun fillGenres(item: VodItem, genres: List<String>) = withContext(Dispatchers.IO) {
-        val text = genres.map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ")
-        if (text.isNotBlank() && item.genre.isNullOrBlank()) runCatching { db.fillGenre(item, text) }
-        Unit
-    }
-
     suspend fun genres(kind: VodKind): List<Pair<String, Int>> = withContext(Dispatchers.IO) {
         runCatching { db.genres(kind) }.getOrDefault(emptyList())
     }
@@ -819,14 +765,6 @@ class OnDemandRepository @Inject constructor(
             runCatching { db.categoryNames(item.playlistId, item.kind)[item.categoryId] }.getOrNull()
         }
         return cat != null && com.nuvio.tv.livetv.parental.ParentalControls.isAdult(cat)
-    }
-
-    /** A title by its uid ("movie:<playlist>:<id>"). */
-    suspend fun itemByUid(uid: String): VodItem? = withContext(Dispatchers.IO) {
-        val parts = uid.split(':', limit = 3)
-        if (parts.size != 3) return@withContext null
-        val kind = if (parts[0] == VodKind.SERIES.key) VodKind.SERIES else VodKind.MOVIE
-        runCatching { db.item(parts[1], kind, parts[2]) }.getOrNull()
     }
 
     /** Movie link: /movie/user/pass/<id>.<ext> */

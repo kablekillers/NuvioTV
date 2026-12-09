@@ -96,19 +96,6 @@ class LiveTvSettingsViewModel @Inject constructor(
         }
     }
 
-    /**
-     * Restores a Live TV backup copied from Google Drive (or another TV) as a .json file.
-     * Accepts both the Drive envelope (with `data` inside) and a bare setup object.
-     */
-    fun restoreFromFile(uri: Uri) = viewModelScope.launch {
-        val text = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
-        }
-        toast(applyBackupText(text))
-    }
-
     /** Restores the backup text the phone sent through the QR page. */
     fun restoreFromBackupText(text: String) = viewModelScope.launch {
         toast(applyBackupText(text))

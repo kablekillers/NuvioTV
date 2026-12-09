@@ -330,9 +330,6 @@ class LiveTv247Matcher @Inject constructor(
             return Lean(movies, shows, people)
         }
 
-        /** The channel or its group says it plays films. */
-        fun isMovieChannel(channel: LiveChannel): Boolean = leanOf(channel).movies
-
         private fun stripCollectionWords(s: String) = s.replace(COLLECTION_WORDS, " ")
 
         /** Lower case, no leading "the", letters and digits only ("The Matrix" -> "matrix"). */

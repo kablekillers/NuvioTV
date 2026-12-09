@@ -435,28 +435,6 @@ class SportsRepository @Inject constructor(
         _addonVod.value[eventId]?.isNotEmpty() == true &&
             System.currentTimeMillis() - (vodAt[eventId] ?: 0L) < VOD_FRESH_MS
 
-    /**
-     * A finished game's card is highlighted: start looking for its replays now (after a moment, so
-     * moving across cards asks for nothing), so they're there when the game is opened. Only the
-     * card you're on is looked for.
-     */
-    fun warmGame(ev: SportsEvent) {
-        if (ev.state != GameState.POST) return
-        synchronized(warmLock) {
-            if (warmId == ev.id && warmJob?.isActive == true) return
-            if (addonJobs.containsKey(ev.id) || vodFresh(ev.id)) return
-            warmJob?.cancel()
-            warmId = ev.id
-            warmAsking = false
-            warmJob = scope.launch {
-                delay(WARM_DELAY_MS)
-                warmAsking = true
-                lookForVideos(ev)
-                lookInAddons(ev)
-            }
-        }
-    }
-
     // ---- official videos (see SportsHighlights)
 
     private val _officialVideos = MutableStateFlow<Map<String, List<SportsVideo>>>(emptyMap())
@@ -702,15 +680,6 @@ class SportsRepository @Inject constructor(
             // (or one was put off while the app was away / video was playing, or the last one is
             // hours old).
             if (_matches.value.isEmpty() || matchMissed || System.currentTimeMillis() - lastMatchAt > SAFETY_ROUND) kickMatch("Sports page opened")
-        }
-    }
-
-    fun setForeground(on: Boolean) {
-        foreground.value = on
-        if (on) {
-            kick.value++
-            // Something changed while the app was away: find channels for it now.
-            if (matchMissed) kickMatch("app back in front")
         }
     }
 
@@ -2535,10 +2504,6 @@ class SportsRepository @Inject constructor(
         else f.copy(pins = f.pins + leagueId, unpinned = f.unpinned - leagueId, setUp = true)
     }
 
-    fun toggleLeague(leagueId: String) = updateFollows { f ->
-        f.copy(leagues = if (leagueId in f.leagues) f.leagues - leagueId else f.leagues + leagueId, setUp = true)
-    }
-
     fun addWord(word: String) {
         val w = word.trim()
         if (w.length < 3) return
@@ -2548,8 +2513,6 @@ class SportsRepository @Inject constructor(
     fun removeWord(word: String) = updateFollows { f -> f.copy(words = f.words.filterNot { it.equals(word, true) }) }
 
     fun markSetUp() = updateFollows { it.copy(setUp = true) }
-
-    fun isReminded(ev: SportsEvent): Boolean = follows.value.reminders.any { it.eventId == ev.id }
 
     fun toggleReminder(ev: SportsEvent) = updateFollows { f ->
         if (f.reminders.any { it.eventId == ev.id }) f.copy(reminders = f.reminders.filterNot { it.eventId == ev.id })
@@ -2562,12 +2525,6 @@ class SportsRepository @Inject constructor(
         f.copy(reminders = if (has) f.reminders.map { if (it.eventId == ev.id) it.copy(autoSwitch = on) else it }
             else f.reminders + SportsReminder(ev.id, ev.title, ev.startMs, on))
     }
-
-    /** Whether [ev]'s reminder switches by itself: its own choice, else the setting. */
-    fun switchesFor(ev: SportsEvent): Boolean =
-        follows.value.reminders.firstOrNull { it.eventId == ev.id }?.autoSwitch ?: settings.value.autoSwitch
-
-    fun dropReminder(eventId: String) = updateFollows { f -> f.copy(reminders = f.reminders.filterNot { it.eventId == eventId }) }
 
     /** Score alerts for just this game (its scores and the final result), without following its teams. */
     fun toggleGameAlerts(ev: SportsEvent) = updateFollows { f ->
@@ -2618,55 +2575,6 @@ class SportsRepository @Inject constructor(
         pickPending = true
         kickMatch("a channel pick")
     }
-
-    /** Your channel links: forget one (games of it go back to finding their channel by themselves). */
-    fun removeLink(link: ChannelLink) = updateSettings { s ->
-        when (link.kind) {
-            ChannelLink.Kind.NETWORK -> s.copy(networkChannels = s.networkChannels - link.key)
-            ChannelLink.Kind.TEAM -> s.copy(teamChannels = s.teamChannels - link.key)
-            ChannelLink.Kind.LEAGUE -> s.copy(leagueChannels = s.leagueChannels - link.key)
-            ChannelLink.Kind.GAME -> s.copy(eventChannels = s.eventChannels - link.key)
-        }
-    }.also {
-        _matches.value[link.key]?.let { l ->
-            if (link.kind == ChannelLink.Kind.GAME) _matches.value = _matches.value + (link.key to l.filter { it.score < 150 })
-        }
-        pickPending = true
-        kickMatch("a channel pick")
-    }
-
-    /**
-     * Every channel link you saved, with names to show: networks, teams, leagues and single games
-     * (games already over are left out). [channelName] is null for a channel no longer in your playlists.
-     */
-    fun channelLinks(): List<ChannelLink> {
-        val s = settings.value
-        val channels = channelStore.displayChannels.value.associateBy({ it.key }, { it.name })
-        val games = known.value.associateBy { it.id }
-        val teams = HashMap<String, String>()
-        follows.value.teams.forEach { teams[teamChannelKey(it.leagueId, it.teamId)] = it.name }
-        known.value.forEach { ev -> ev.sides.forEach { side -> teams.putIfAbsent(teamChannelKey(ev.leagueId, side.team.id), side.team.name) } }
-        val now = System.currentTimeMillis()
-        val out = ArrayList<ChannelLink>()
-        s.networkChannels.forEach { (n, key) -> out += ChannelLink(ChannelLink.Kind.NETWORK, n, ChannelLink.networkLabel(n), channels[key]) }
-        s.teamChannels.forEach { (t, key) -> out += ChannelLink(ChannelLink.Kind.TEAM, t, teams[t] ?: "A team (id ${t.substringAfter('|')})", channels[key]) }
-        s.leagueChannels.forEach { (l, key) -> out += ChannelLink(ChannelLink.Kind.LEAGUE, l, SportsCatalog.league(l)?.name ?: l, channels[key]) }
-        s.eventChannels.forEach { (id, v) ->
-            val start = v.substringAfterLast('|').toLongOrNull() ?: 0L
-            if (start > now - 6 * HOUR) {
-                val ev = games[id]
-                val day = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(java.util.Date(start))
-                out += ChannelLink(ChannelLink.Kind.GAME, id, (ev?.title ?: "A game") + ", " + day, channels[v.substringBeforeLast('|')])
-            }
-        }
-        return out.sortedWith(compareBy<ChannelLink> { it.kind.ordinal }.thenBy { it.label.lowercase() })
-    }
-
-    fun clearFixes() = updateSettings { it.copy(networkChannels = emptyMap(), eventChannels = emptyMap(), blocked = emptySet(), teamChannels = emptyMap(), leagueChannels = emptyMap()) }
-
-    /** The channel to tune for a reminder or "watch now": the best match, if any. */
-    fun bestChannel(eventId: String): ChannelMatch? =
-        _matches.value[eventId]?.let { ChannelRegions.regionFirst(it, settings.value.channelRegion) }?.firstOrNull()
 
     fun channelsForPicker(): List<LiveChannel> = channelStore.displayChannels.value
 

@@ -91,6 +91,4 @@ internal object BestLinkPicker {
     fun order(streams: List<Stream>): List<Stream> = order(streams, ::liveFacts)
 
     fun isStrong(stream: Stream): Boolean = isStrong(liveFacts(stream))
-
-    fun hasStrongPick(streams: List<Stream>): Boolean = order(streams).firstOrNull()?.let(::isStrong) == true
 }

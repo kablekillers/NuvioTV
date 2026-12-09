@@ -301,9 +301,6 @@ object MusicDownloads {
         refresh()
     }
 
-    fun downloadedSong(videoId: String): Song? =
-        _state.value.completed.firstOrNull { it.videoId == videoId }?.song
-
     /**
      * The player's copy of a downloaded track. The stored request keeps the original URI,
      * which is also the cache key, so both the manifest and every segment resolve from the
@@ -325,9 +322,6 @@ object MusicDownloads {
                 )
         )
     }
-
-    fun isDownloaded(videoId: String): Boolean =
-        manager?.downloadIndex?.getDownload(videoId)?.state == Download.STATE_COMPLETED
 
     private fun updateRequirements() {
         val m = manager ?: return

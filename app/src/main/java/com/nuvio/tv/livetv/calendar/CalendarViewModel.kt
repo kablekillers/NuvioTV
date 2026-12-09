@@ -186,10 +186,6 @@ class CalendarViewModel @Inject constructor(
         viewModelScope.launch { repo.forgetSaved(pickKey); LiveTvNotice.show("Forgotten: the Calendar finds the channel itself again") }
     }
 
-    fun setOkAction(action: String) {
-        viewModelScope.launch { livePrefs.updateSettings { it.copy(calendarOkAction = action) } }
-    }
-
     fun setHideWatched(hide: Boolean) {
         viewModelScope.launch { livePrefs.updateSettings { it.copy(calendarHideWatched = hide) } }
     }

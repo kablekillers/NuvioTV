@@ -119,10 +119,6 @@ internal fun MultiviewChip(
     }
 }
 
-/** "On now" for a card or pane: the show and its times, or nothing when the guide has none. */
-internal fun multiviewShowTimes(show: EpgProgram, use24h: Boolean): String =
-    formatClock(show.startMs, use24h) + " – " + formatClock(show.stopMs, use24h)
-
 /** A thin bar of how far through the show is, in the theme's accent (like the guide's). */
 @Composable
 internal fun MultiviewProgress(fraction: Float, modifier: Modifier = Modifier) {

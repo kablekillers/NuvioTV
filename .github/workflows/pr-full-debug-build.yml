@@ -102,7 +102,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Verify cache and image refresh safety
-        run: bash ./gradlew :app:testFullDebugUnitTest --tests com.nuvio.tv.ManagedProbeFilesTest --tests com.nuvio.tv.HttpCacheCleanupTest --tests com.nuvio.tv.core.image.ImageRevalidationSchedulerTest --tests com.nuvio.tv.core.image.StaleRevalidationTest --tests com.nuvio.tv.livetv.KkGuideIdsTest --tests com.nuvio.tv.livetv.KkIptvOrgTest --tests 'com.nuvio.tv.ui.screens.sports.SportsAddonCatalogsTest' --tests 'com.nuvio.tv.core.player.BestLinkPickerTest' --tests 'com.nuvio.tv.ui.screens.stream.StreamSourceMergerTest' --tests 'com.nuvio.tv.data.local.BestTestedSettingsTest' --stacktrace --no-daemon
+        run: bash ./gradlew :app:testFullDebugUnitTest --tests com.nuvio.tv.ManagedProbeFilesTest --tests com.nuvio.tv.HttpCacheCleanupTest --tests com.nuvio.tv.core.image.ImageRevalidationSchedulerTest --tests com.nuvio.tv.core.image.StaleRevalidationTest --tests com.nuvio.tv.livetv.KkGuideIdsTest --tests com.nuvio.tv.livetv.KkIptvOrgTest --tests 'com.nuvio.tv.ui.screens.sports.SportsAddonCatalogsTest' --tests 'com.nuvio.tv.core.player.BestLinkPickerTest' --tests 'com.nuvio.tv.ui.screens.stream.StreamSourceMergerTest' --tests 'com.nuvio.tv.data.local.BestTestedSettingsTest' --tests 'com.nuvio.tv.ui.screens.home.HomeEnrichmentRepositoryBoundaryTest' --stacktrace --no-daemon
 
       - name: Build test APK
         run: bash ./gradlew :app:assembleFullDebug --stacktrace --no-daemon

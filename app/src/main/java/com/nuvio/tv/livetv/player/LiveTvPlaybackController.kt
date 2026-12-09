@@ -729,14 +729,13 @@ class LiveTvPlaybackController @Inject constructor(
         catchupStartMs: Long?,
         catchupLeadMs: Long,
         catchupPrimaryUrl: String?,
-        skipFree: Boolean = false,
     ) {
         addonResolveJob?.cancel()
         currentChannel = channel
         currentUrl = null
         _state.value = LivePlaybackState(channelKey = channel.key, isBuffering = true)
         addonResolveJob = scope.launch {
-            val result = addonStreamResolver.resolve(channel, skipFree)
+            val result = addonStreamResolver.resolve(channel)
             if (!isActive || _state.value.channelKey != channel.key) return@launch
             result.onSuccess { sources ->
                 val first = sources.firstOrNull() ?: return@onSuccess

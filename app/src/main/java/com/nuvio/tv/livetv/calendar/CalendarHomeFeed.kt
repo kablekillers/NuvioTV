@@ -58,20 +58,6 @@ object CalendarHomeFeed {
         if (until > System.currentTimeMillis()) true else { snoozed.remove(k); false }
     }
 
-    /** True for the Calendar's new-episode cards (they can be snoozed). */
-    fun canSnooze(contentId: String, videoId: String): Boolean =
-        isInjected(contentId, videoId) && released.any { it.info.contentId == contentId && it.info.videoId == videoId }
-
-    /** Hides a new-episode card until 6 in the morning tomorrow. */
-    fun snooze(contentId: String, season: Int?, episode: Int?) {
-        val until = java.time.LocalDate.now().plusDays(1).atTime(6, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        synchronized(snoozed) {
-            snoozed[key(contentId, season, episode)] = until
-            prefs?.edit()?.putStringSet("snoozed", snoozed.map { "${it.key}@${it.value}" }.toHashSet())?.apply()
-        }
-        _version.value++
-    }
-
     fun publish(releasedEntries: List<CalendarEntry>, upcomingEntries: List<CalendarEntry>, movieEntries: List<CalendarEntry> = emptyList()) {
         released = releasedEntries.mapNotNull { toNextUp(it, aired = true) }
         upcoming = upcomingEntries.mapNotNull { toNextUp(it, aired = false) }
@@ -98,8 +84,6 @@ object CalendarHomeFeed {
         }
         _version.value++
     }
-
-    fun isInjectedMovie(contentId: String): Boolean = contentId in injectedMovies
 
     private fun key(contentId: String, season: Int?, episode: Int?) = "$contentId|$season|$episode"
 
@@ -197,9 +181,6 @@ object CalendarHomeFeed {
         is ContinueWatchingItem.InProgress -> item.progress.lastWatched
         is ContinueWatchingItem.NextUp -> item.info.sortTimestamp
     }
-
-    /** Whether a card is the Calendar's (Home doesn't keep those in its saved copy). */
-    fun isInjected(contentId: String, videoId: String): Boolean = "$contentId|$videoId" in injected
 
     /** Removed from Continue Watching: true when it was the Calendar's card (it stays away). */
     fun dismiss(contentId: String, season: Int?, episode: Int?): Boolean {

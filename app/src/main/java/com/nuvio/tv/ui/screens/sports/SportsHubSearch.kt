@@ -25,7 +25,7 @@ class SportsHubSearch @Inject constructor(
 ) {
     /** Asks every add-on list that supports searching (sports / live TV types only, no movies). */
     suspend fun addons(query: String): List<SportsCatalogMatch> = withContext(Dispatchers.Default) {
-        val jobs = addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }.flatMap { addon ->
+        val jobs = addonRepository.getInstalledAddons().first().filter { it.enabled }.flatMap { addon ->
             addon.catalogs.filter { catalog ->
                 catalog.apiType in sportsTypes &&
                     catalog.extra.any { it.name == "search" } &&

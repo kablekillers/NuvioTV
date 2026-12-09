@@ -338,9 +338,6 @@ class LiveTvPreferences @Inject constructor(
         }
     }
 
-    private fun encodeMatch(groups: List<Set<Int>>): Set<String> =
-        groups.filter { it.size >= 2 }.map { g -> g.sorted().joinToString(",") }.toSet()
-
     private fun seededKey(id: Int) = booleanPreferencesKey("profile_seeded_p$id")
     private val SEEDED = Regex("""^profile_seeded_p(\d+)$""")
 
@@ -393,31 +390,6 @@ class LiveTvPreferences @Inject constructor(
         (copiedStringKeys + copiedCalendarKeys + Keys.sideMenuHidden).map { it.name }.toSet() +
             personalSetKeys.map { it.name }
 
-    /**
-     * Writes profile [from]'s Live TV choices (as [before] shows them to it) into profile [to]'s own
-     * copy: favorites, custom groups, group and channel order, hidden groups and channels, On
-     * Demand's order and hidden categories, Sports follows, Calendar shows and side-menu pages.
-     */
-    private fun writeChoices(p: MutablePreferences, before: Preferences, from: Int, to: Int) {
-        val src = profileView(before, from)
-        copiedStringKeys.forEach { k ->
-            val v = src[k]
-            if (v != null) p[own(k, to)] = v else p.remove(own(k, to))
-        }
-        personalSetKeys.forEach { k ->
-            val v = src[k]
-            if (v != null) p[own(k, to)] = v else p.remove(own(k, to))
-        }
-        copiedCalendarKeys.forEach { k ->
-            val v = mineOrShared(before, k, from)
-            if (v.isNotEmpty()) p[own(k, to)] = v else p.remove(own(k, to))
-        }
-        val menu = withMyMenu(before, from)[Keys.sideMenuHidden]
-        if (menu != null) p[own(Keys.sideMenuHidden, to)] = menu
-        else p.remove(own(Keys.sideMenuHidden, to))
-        if (to > 1) p[seededKey(to)] = true
-    }
-
     /** The Live TV home row shows for each of [targets] exactly when it shows for [sourceId]. */
     private fun followHomeRow(p: MutablePreferences, sourceId: Int, targets: Set<Int>) {
         val rowHidden = p[Keys.homeRowHiddenProfiles].orEmpty()
@@ -426,71 +398,10 @@ class LiveTvPreferences @Inject constructor(
             if (sourceId.toString() in rowHidden) rowHidden + names else rowHidden - names
     }
 
-    /**
-     * Profile [targetId] gets profile [sourceId]'s Live TV choices and home row, once. Watch history
-     * and reminders are kept. Playlists, guides and settings are already shared by every profile.
-     * A matched target changes its whole group's shared copy.
-     */
-    suspend fun copyProfileChoices(sourceId: Int, targetId: Int) {
-        if (sourceId == targetId) return
-        store.edit { p ->
-            val before = p.toPreferences()
-            val g = groupsOf(before)
-            if (g.owner(sourceId) == g.owner(targetId)) return@edit
-            writeChoices(p, before, sourceId, g.owner(targetId))
-            followHomeRow(p, sourceId, g.groupOf(targetId) ?: setOf(targetId))
-        }
-    }
-
     /** Groups of profiles kept matched (each set has two or more profiles). */
     val profileMatchGroups: Flow<List<Set<Int>>> = store.data
         .map { groupsOf(it).groups }
         .distinctUntilChanged()
-
-    /**
-     * [targetId] takes [sourceId]'s Live TV choices and stays matched with it (and with anyone
-     * either was already matched with) from now on. The group keeps one copy of its choices;
-     * the other members' old copies are removed. History and reminders stay each profile's own.
-     */
-    suspend fun matchProfiles(sourceId: Int, targetId: Int) {
-        if (sourceId == targetId) return
-        store.edit { p ->
-            val before = p.toPreferences()
-            val g = groupsOf(before)
-            val a = g.groupOf(sourceId) ?: setOf(sourceId)
-            val b = g.groupOf(targetId) ?: setOf(targetId)
-            val merged = a + b
-            val owner = merged.min()
-            writeChoices(p, before, sourceId, owner)
-            (merged - owner).forEach { m ->
-                (copiedStringKeys + copiedCalendarKeys + Keys.sideMenuHidden).forEach { k -> p.remove(own(k, m)) }
-                personalSetKeys.forEach { k -> p.remove(own(k, m)) }
-                if (m > 1) p[seededKey(m)] = true
-            }
-            followHomeRow(p, sourceId, merged)
-            p[Keys.profileMatch] = encodeMatch(g.groups.filterNot { it == a || it == b } + listOf(merged))
-        }
-    }
-
-    /**
-     * Profile [id] stops matching. With [keepCopy] it keeps a copy of the group's current choices
-     * (nothing is lost); a deleted profile doesn't. The rest of the group stays matched.
-     */
-    suspend fun stopMatching(id: Int, keepCopy: Boolean = true) {
-        store.edit { p ->
-            val before = p.toPreferences()
-            val g = groupsOf(before)
-            val group = g.groupOf(id) ?: return@edit
-            val owner = group.min()
-            val rest = group - id
-            if (rest.isNotEmpty()) {
-                val newOwner = rest.min()
-                if (newOwner != owner) writeChoices(p, before, owner, newOwner)
-            }
-            if (keepCopy && id != owner) writeChoices(p, before, owner, id)
-            p[Keys.profileMatch] = encodeMatch(g.groups.filterNot { it == group } + listOf(rest))
-        }
-    }
 
     init {
         CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
@@ -1146,25 +1057,6 @@ class LiveTvPreferences @Inject constructor(
         list.map { if (it.id == groupId && key !in it.channelKeys) it.copy(channelKeys = it.channelKeys + key) else it }
     }
 
-    /** Adds all [keys] to one of your own groups in a single save (the ones already there are skipped). */
-    suspend fun addManyToCustomGroup(groupId: String, keys: List<String>) = updateCustomGroups { list ->
-        list.map { g ->
-            if (g.id != groupId) g
-            else g.copy(channelKeys = g.channelKeys + keys.filter { it !in g.channelKeys }.distinct())
-        }
-    }
-
-    /** Copies all [keys] into a playlist group in a single save (the ones already copied there are skipped). */
-    suspend fun copyChannels(groupId: String, keys: List<String>) {
-        store.edit { p ->
-            val m = decodeListMap(p[my(Keys.channelCopies)]).toMutableMap()
-            val cur = m[groupId].orEmpty()
-            val add = keys.filter { it !in cur }.distinct()
-            if (add.isNotEmpty()) m[groupId] = cur + add
-            p[my(Keys.channelCopies)] = encodeListMap(m)
-        }
-    }
-
     suspend fun removeFromCustomGroup(groupId: String, key: String) = updateCustomGroups { list ->
         list.map { if (it.id == groupId) it.copy(channelKeys = it.channelKeys - key) else it }
     }
@@ -1286,36 +1178,6 @@ class LiveTvPreferences @Inject constructor(
             if (m[key] == quality && p[Keys.channelQuality] != null) return@edit
             m[key] = quality
             p[Keys.channelQuality] = encodeStringMap(m)
-        }
-    }
-
-    /** On Demand: one category's sort (null = back to the default sort). */
-    suspend fun setVodSort(uid: String, sort: String?) {
-        store.edit { p ->
-            val m = decodeStringMap(profileView(p, currentProfile)[Keys.vodSorts]).toMutableMap()
-            if (sort == null) m.remove(uid) else m[uid] = sort
-            p[my(Keys.vodSorts)] = encodeStringMap(m)
-        }
-    }
-
-    /** On Demand: every category's sort at once (Manage VOD Groups → Done). */
-    suspend fun setVodSorts(sorts: Map<String, String>) {
-        store.edit { p -> p[my(Keys.vodSorts)] = encodeStringMap(sorts) }
-    }
-
-    /** Manage VOD Groups: which groups show, their order and names, saved together (Done). */
-    suspend fun saveVodGroups(hidden: Set<String>, order: List<String>, names: Map<String, String>) {
-        store.edit { p ->
-            p[my(Keys.vodHiddenCategories)] = hidden
-            p[my(Keys.vodGroupOrder)] = encodeStringList(order)
-            p[Keys.vodGroupNames] = encodeStringMap(names.filterValues { it.isNotBlank() })
-        }
-    }
-
-    suspend fun updateVodHiddenCategories(show: Set<String>, hide: Set<String>) {
-        store.edit { p ->
-            val cur = p[my(Keys.vodHiddenCategories)] ?: emptySet()
-            p[my(Keys.vodHiddenCategories)] = (cur - show) + hide
         }
     }
 

@@ -57,22 +57,6 @@ internal object MusicSpotifyApi {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    suspend fun exchangeCode(
-        clientId: String,
-        code: String,
-        verifier: String,
-        redirectUri: String
-    ): SpotifyTokens? = withContext(Dispatchers.IO) {
-        val form = FormBody.Builder()
-            .add("grant_type", "authorization_code")
-            .add("code", code)
-            .add("redirect_uri", redirectUri)
-            .add("client_id", clientId)
-            .add("code_verifier", verifier)
-            .build()
-        postToken(form)
-    }
-
     suspend fun refresh(clientId: String, refreshToken: String): SpotifyTokens? =
         withContext(Dispatchers.IO) {
             val form = FormBody.Builder()
@@ -118,42 +102,6 @@ internal object MusicSpotifyApi {
         }
         result
     }
-
-    suspend fun likedTracks(accessToken: String): List<SpotifyTrack> = withContext(Dispatchers.IO) {
-        val result = ArrayList<SpotifyTrack>()
-        var url: String? = "$API_URL/me/tracks?limit=50"
-        var page = 0
-        while (url != null && page < MAX_PAGES) {
-            val json = getJson(url, accessToken) ?: break
-            val items = json.optJSONArray("items") ?: JSONArray()
-            for (i in 0 until items.length()) {
-                val entry = items.optJSONObject(i) ?: continue
-                parseTrack(entry.optJSONObject("track"))?.let(result::add)
-            }
-            url = json.optString("next").takeIf { it.isNotBlank() }
-            page++
-        }
-        result
-    }
-
-    suspend fun playlistTracks(accessToken: String, playlistId: String): List<SpotifyTrack> =
-        withContext(Dispatchers.IO) {
-            val result = ArrayList<SpotifyTrack>()
-            var url: String? = "$API_URL/playlists/$playlistId/tracks?limit=100"
-            var page = 0
-            while (url != null && page < MAX_PAGES) {
-                val json = getJson(url, accessToken) ?: break
-                val items = json.optJSONArray("items") ?: JSONArray()
-                for (i in 0 until items.length()) {
-                    val entry = items.optJSONObject(i) ?: continue
-                    // A removed or unavailable item has track = null.
-                    parseTrack(entry.optJSONObject("track"))?.let(result::add)
-                }
-                url = json.optString("next").takeIf { it.isNotBlank() }
-                page++
-            }
-            result
-        }
 
     private fun parseTrack(json: JSONObject?): SpotifyTrack? {
         if (json == null) return null

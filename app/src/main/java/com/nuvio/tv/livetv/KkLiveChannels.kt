@@ -377,7 +377,7 @@ class KkLiveChannels @Inject constructor(
      * together: ⚡ first, then HD by advertised resolution, unknown after HD, SD last, six at a time,
      * and of a batch's links that play, the sharpest measured picture wins.
      */
-    suspend fun resolve(slug: String, @Suppress("UNUSED_PARAMETER") skipFree: Boolean = false): List<AddonStreamSource> =
+    suspend fun resolve(slug: String): List<AddonStreamSource> =
         withContext(Dispatchers.Default) {
             val all = sources(slug)
             if (all.isEmpty()) return@withContext emptyList()
@@ -788,6 +788,4 @@ internal object KkCoreLineup {
         localNetwork.find(name)?.let { m -> return byKey[kkKey(m.groupValues[1])] }
         return null
     }
-
-    fun groupRank(group: String) = listOf("Local", "Sports", "News", "Entertainment", "Movies", "Kids", "Music").indexOf(group)
 }

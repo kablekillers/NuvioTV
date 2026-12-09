@@ -36,7 +36,7 @@ class SportsLiveTv @Inject constructor(
     private class Found(val match: SportsCatalogMatch, val item: MetaPreview, val catalogLabel: String)
 
     private suspend fun enabledAddons(): List<Addon> =
-        addonRepository.getInstalledAddons().first().filter { it.enabled && !SportsAddonPriority.hiddenFromHub(it) }
+        addonRepository.getInstalledAddons().first().filter { it.enabled }
 
     private fun liveCatalogs(addon: Addon, label: Regex): List<CatalogDescriptor> =
         // PenguPlay: only its event lists, or its two clean channel lists, never its ~190 groups.

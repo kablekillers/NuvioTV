@@ -4395,44 +4395,6 @@ private fun EpgSidePanel(
 /** Item colors copied from Nuvio's side menu, for whichever menu appearance is selected. */
 private data class MenuItemColors(val background: Color, val content: Color, val secondary: Color)
 
-@Composable
-private fun menuItemColors(style: LiveMenuStyle, focused: Boolean, selected: Boolean): MenuItemColors {
-    val colors = NuvioTheme.colors
-    val target = if (style == LiveMenuStyle.CLASSIC) {
-        // Classic drawer: theme focus fill; the current choice filled with the accent.
-        when {
-            focused -> MenuItemColors(colors.FocusBackground, colors.TextPrimary, colors.TextSecondary)
-            selected -> MenuItemColors(colors.Secondary, colors.OnSecondary, colors.OnSecondary.copy(alpha = 0.8f))
-            else -> MenuItemColors(Color.Transparent, colors.TextSecondary, colors.TextTertiary)
-        }
-    } else {
-        // Modern panel: soft white when focused, accent tint and accent text for the current choice.
-        val accent = NuvioTheme.palette.secondary
-        MenuItemColors(
-            background = when {
-                focused && selected -> accent.copy(alpha = 0.28f)
-                focused -> Color.White.copy(alpha = 0.12f)
-                selected -> accent.copy(alpha = 0.15f)
-                else -> Color.Transparent
-            },
-            content = when {
-                selected -> accent
-                focused -> colors.TextPrimary
-                else -> colors.text.onOverlay
-            },
-            secondary = colors.TextSecondary
-        )
-    }
-    val bg by androidx.compose.animation.animateColorAsState(target.background, androidx.compose.animation.core.tween(150), label = "menuItemBg")
-    val fg by androidx.compose.animation.animateColorAsState(target.content, androidx.compose.animation.core.tween(150), label = "menuItemFg")
-    return MenuItemColors(bg, fg, target.secondary)
-}
-
-@Composable
-private fun menuItemShape(style: LiveMenuStyle): androidx.compose.ui.graphics.Shape =
-    if (style == LiveMenuStyle.CLASSIC) NuvioTheme.shapes.navItem
-    else RoundedCornerShape(com.nuvio.tv.ui.theme.NuvioRadii.tokens.full)
-
 /** Assign EPG tiles: the guide's own look (theme surface, focus fill and ring). */
 @Composable
 private fun epgTileColors(focused: Boolean, selected: Boolean): LiveCellColors = liveCellColors(
@@ -4563,23 +4525,6 @@ internal fun epgClosestRow(entries: List<com.nuvio.tv.livetv.model.EpgChannelEnt
 }
 
 private fun epgSearchSeed(name: String): String = com.nuvio.tv.livetv.data.ChannelNameCleaner.clean(name)
-
-/** Every word of the query must appear in one of the channel's names or its id. */
-private fun filterEpgChannels(
-    channels: List<com.nuvio.tv.livetv.model.EpgChannelEntry>,
-    query: String
-): List<com.nuvio.tv.livetv.model.EpgChannelEntry> {
-    val words = query.lowercase().split(Regex("""\s+""")).filter { it.isNotBlank() }
-    if (words.isEmpty()) return channels.take(EPG_PICKER_LIMIT)
-    val scored = channels.mapNotNull { c ->
-        val haystack = (c.names + c.id).joinToString(" ").lowercase()
-        if (words.all { it in haystack }) {
-            val exact = c.names.any { it.equals(query.trim(), ignoreCase = true) }
-            c to if (exact) 0 else 1
-        } else null
-    }
-    return scored.sortedBy { it.second }.map { it.first }.take(EPG_PICKER_LIMIT)
-}
 
 private data class TextPrompt(
     val title: String,

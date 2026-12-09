@@ -519,8 +519,6 @@ object SportsCatalog {
         "OTHER" to "Somewhere else"
     )
 
-    fun regionName(code: String): String = regions.firstOrNull { it.first == code }?.second ?: code
-
     /**
      * In All Events: the region's leagues, with your own choices from the Leagues dialog applied
      * on top (anything you follow is added separately, see SportsRepository.activeLeagues).

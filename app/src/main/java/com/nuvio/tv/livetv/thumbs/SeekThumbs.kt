@@ -211,10 +211,6 @@ object SeekThumbs {
 
     private fun root(context: Context): File = File(context.applicationContext.cacheDir, "seek_thumbs")
 
-    /** How much the saved thumbnails take up, in bytes. Reads the folder: not on the main thread. */
-    fun savedBytes(context: Context): Long =
-        root(context).walkTopDown().filter { it.isFile }.sumOf { it.length() }
-
     /** Deletes every saved thumbnail. Players playing now keep going and make new ones. */
     fun clearAll(context: Context) {
         synchronized(sessions) { sessions.values.forEach { it.forgetSaved() } }

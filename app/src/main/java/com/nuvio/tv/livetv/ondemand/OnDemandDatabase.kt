@@ -497,31 +497,6 @@ class OnDemandDatabase @Inject constructor(@ApplicationContext private val appCo
 
     // ------------------------------------------------------------------ reading
 
-    /** Titles still waiting for genres that have a TMDB id, newest first. */
-    fun needingGenres(limit: Int): List<VodItem> =
-        query("SELECT * FROM items WHERE genre IS NULL AND tmdb IS NOT NULL ORDER BY added DESC LIMIT $limit", arrayListOf())
-
-    fun countNeedingGenres(): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM items WHERE genre IS NULL AND tmdb IS NOT NULL", null).use {
-            if (it.moveToFirst()) it.getInt(0) else 0
-        }
-
-    /** Marks a title as looked up even when no genres were found (so it isn't retried). */
-    fun setGenre(item: VodItem, genres: String) {
-        writableDatabase.execSQL(
-            "UPDATE items SET genre = ? WHERE pl = ? AND kind = ? AND id = ? AND genre IS NULL",
-            arrayOf(genres, item.playlistId, item.kind.key, item.id)
-        )
-    }
-
-    /** Fills in genres from your addons' match, when the provider didn't send any. */
-    fun fillGenre(item: VodItem, genres: String) {
-        writableDatabase.execSQL(
-            "UPDATE items SET genre = ? WHERE pl = ? AND kind = ? AND id = ? AND (genre IS NULL OR genre = '')",
-            arrayOf(genres, item.playlistId, item.kind.key, item.id)
-        )
-    }
-
     /** Genres across a kind's catalog, most common first ("Action" 1,204…). */
     fun genres(kind: VodKind): List<Pair<String, Int>> {
         val counts = HashMap<String, Int>()

@@ -441,11 +441,6 @@ object MusicPlayer {
         persistQueue()
     }
 
-    fun setRepeatMode(mode: RepeatMode) {
-        _state.update { it.copy(repeatMode = mode) }
-        persistQueue()
-    }
-
     /** Off -> all -> one -> off, for the single remote button. */
     fun cycleRepeat() {
         val next = when (_state.value.repeatMode) {

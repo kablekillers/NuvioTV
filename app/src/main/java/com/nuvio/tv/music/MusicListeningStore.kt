@@ -131,10 +131,6 @@ internal object MusicListeningStore {
         tracks.take(limit)
     }
 
-    fun topArtists(limit: Int = 6): List<MusicArtistListen> = synchronized(this) {
-        artists.take(limit)
-    }
-
     fun clear() = synchronized(this) {
         tracks = emptyList()
         artists = emptyList()
