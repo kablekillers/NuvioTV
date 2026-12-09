@@ -58,6 +58,11 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.26" to listOf(
+            "4K links no longer buffer on Fire Sticks and Onn sticks: on low-end devices auto-play starts the best 1080p link instead.",
+            "New: Settings → Playback → Max auto-play quality (Auto, 1080p or 4K), set per device.",
+            "4K links on low-end devices are marked \"may buffer\" so you know before picking one.",
+        ),
         "1.1.25" to listOf(
             "Fixed the app staying on a black screen or showing no catalogs when it opens (especially on Onn sticks). Press any button to skip the intro.",
             "Catalogs that didn't load at startup now load by themselves once the internet is back.",
