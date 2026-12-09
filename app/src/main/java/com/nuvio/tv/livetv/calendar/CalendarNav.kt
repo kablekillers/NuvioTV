@@ -10,6 +10,4 @@ import kotlinx.coroutines.flow.SharedFlow
 object CalendarNav {
     private val _openLive = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val openLive: SharedFlow<Unit> = _openLive
-
-    fun openLiveTv() { _openLive.tryEmit(Unit) }
 }

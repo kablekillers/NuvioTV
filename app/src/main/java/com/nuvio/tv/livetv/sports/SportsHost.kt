@@ -53,6 +53,22 @@ import kotlinx.coroutines.delay
 interface SportsEntryPoint {
     fun sportsRepository(): SportsRepository
     fun sportsPlayback(): com.nuvio.tv.livetv.player.LiveTvPlaybackController
+}
+
+/** Opens Live TV full screen on whatever it's now playing (or about to replay). */
+fun openLiveTvFullscreen(navController: NavController) {
+    // The shared video view starts full screen on its first frame. Going through the player
+    // alias as well would open this destination twice and briefly expose the guide.
+    com.nuvio.tv.livetv.ui.LiveTvFullscreen.request()
+    navController.navigate(Screen.LiveTv.route) {
+        popUpTo(navController.graph.startDestinationId) { saveState = true }
+        launchSingleTop = true
+        // A saved Live TV stack may end in Multiview; start only the single-player destination.
+        // Sports is still saved above and restored by the return callback.
+        restoreState = false
+    }
+}
+
 /**
  * The score on Live TV's info bar, when the channel is showing a game we're sure about:
  * "CHI 24 – 17 DET · 3rd · 4:12". Nothing when Sports is off or scores are hidden.
