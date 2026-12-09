@@ -92,7 +92,12 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         // Private DNS (Nuvio KE idea): the DNS choice now covers the whole app, not just Live TV.
         runCatching { com.nuvio.tv.livetv.data.ForkDns.init(this) }
         // Compatibility warnings (Nuvio KE idea): learn which codecs this TV decodes in hardware.
-        Thread({ runCatching { com.nuvio.tv.core.player.DecodeCapability.warmUp(this) } }, "decode-probe").start()
+        com.nuvio.tv.core.player.AutoPlayQuality.init(this)
+        Thread({
+            runCatching { com.nuvio.tv.core.player.DecodeCapability.warmUp(this) }
+            // Max auto-play quality: is this a low-end stick that should start 1080p, not 4K?
+            runCatching { com.nuvio.tv.core.player.AutoPlayQuality.warmUp(this) }
+        }, "decode-probe").start()
         com.nuvio.tv.core.links.LinkMemory.init(this)
         com.nuvio.tv.core.vpn.KkVpn.init(this)
         // Kable Killers Music: the chosen YouTube content region, ready before the first feed request.

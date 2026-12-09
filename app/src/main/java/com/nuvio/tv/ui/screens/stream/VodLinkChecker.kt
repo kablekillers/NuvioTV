@@ -113,6 +113,8 @@ internal object VodLinkChecker {
 
     private fun priority(stream: Stream): Int {
         val height = LiveLinkChecker.advertisedHeight(label(stream))
+        // Max auto-play quality: on a low-end device 4K links are tested last.
+        if (com.nuvio.tv.core.player.AutoPlayQuality.isOverCap(height)) return 0
         if (!preferFullHd) return height
         return when {
             height in 1080 until 1440 -> 5

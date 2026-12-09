@@ -126,7 +126,9 @@ object StreamAutoPlaySelector {
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
             // Nuvio KE port: skip streams this TV can't decode in hardware unless nothing else plays.
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
+            // Max auto-play quality: on a low-end device, the first link that isn't 4K comes first.
+            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) && !AutoPlayQuality.isOverCap(it) }
+                ?: candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
                 ?: candidateStreams.firstOrNull { isPlayable(it) }
             // Only links that passed the test (or are cached), best first; nothing else is auto-played.
             StreamAutoPlayMode.BEST_TESTED -> bestTestedOrder(candidateStreams).firstOrNull()

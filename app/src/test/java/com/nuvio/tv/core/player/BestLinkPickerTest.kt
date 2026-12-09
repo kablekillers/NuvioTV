@@ -55,4 +55,19 @@ class BestLinkPickerTest {
         assertFalse(BestLinkPicker.isStrong(tested(1080, 12.0, firstByteMs = 4_000)))
         assertFalse(BestLinkPicker.isStrong(tested(2160, 40.0, firstByteMs = 500)))
     }
+
+    @Test
+    fun capped1080DeviceNeverAutoPlays4k() {
+        AutoPlayQuality.set(AutoPlayQuality.Choice.P1080)
+        try {
+            val result = order(
+                "4k" to tested(2160, 60.0),
+                "1080" to tested(1080, 6.0),
+                "1440" to tested(1440, 30.0),
+            )
+            assertEquals(listOf("1080"), result)
+        } finally {
+            AutoPlayQuality.set(AutoPlayQuality.Choice.AUTO)
+        }
+    }
 }

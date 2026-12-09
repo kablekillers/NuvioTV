@@ -39,6 +39,8 @@ internal object BestLinkPicker {
 
     fun tier(f: Facts): Int {
         if (f.memory < 0 || f.probe?.working == false) return 0
+        // Max auto-play quality: 4K/1440p links aren't auto-played on low-end devices (they buffer).
+        if (AutoPlayQuality.isOverCap(f.advertisedHeight)) return 0
         val fullHd = f.advertisedHeight in 1080 until 1440
         return when {
             f.verified && fullHd && f.effectiveHeight >= 1080 -> 5

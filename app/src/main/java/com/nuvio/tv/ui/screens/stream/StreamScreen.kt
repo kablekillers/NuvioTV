@@ -1403,7 +1403,10 @@ private fun StreamCard(
                 }
 
                 // Nuvio KE port: compatibility warning for streams this TV can't decode in hardware.
-                val decodeWarning = remember(stream) { com.nuvio.tv.core.player.DecodeCapability.warning(stream) }
+                val decodeWarning = remember(stream) {
+                    com.nuvio.tv.core.player.DecodeCapability.warning(stream)
+                        ?: com.nuvio.tv.core.player.AutoPlayQuality.warning(stream)
+                }
                 if (decodeWarning != null) {
                     Text(
                         text = decodeWarning,

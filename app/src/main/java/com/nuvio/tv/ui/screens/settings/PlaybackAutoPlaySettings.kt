@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,25 @@ internal fun PlaybackStreamSelectionSection(
                     else StreamAutoPlayMode.BEST_TESTED
                 )
             }
+        }
+    )
+
+    // Max auto-play quality (per device): Auto starts 1080p instead of 4K on low-end sticks.
+    val maxQuality by com.nuvio.tv.core.player.AutoPlayQuality.choice.collectAsState()
+    SettingsActionRow(
+        title = "Max auto-play quality",
+        subtitle = if (maxQuality == com.nuvio.tv.core.player.AutoPlayQuality.Choice.AUTO) {
+            if (com.nuvio.tv.core.player.AutoPlayQuality.isWeakDevice()) "Auto: this device plays 1080p smoother than 4K, so 4K links aren't auto-played."
+            else "Auto: this device can handle 4K. On Fire Sticks and Onn sticks 1080p is picked."
+        } else "This device only. 4K links always stay in the list to pick by hand.",
+        value = when (maxQuality) {
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.AUTO -> "Auto"
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.P1080 -> "1080p"
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.P2160 -> "4K"
+        },
+        onClick = {
+            val all = com.nuvio.tv.core.player.AutoPlayQuality.Choice.values()
+            com.nuvio.tv.core.player.AutoPlayQuality.set(all[(maxQuality.ordinal + 1) % all.size])
         }
     )
 
