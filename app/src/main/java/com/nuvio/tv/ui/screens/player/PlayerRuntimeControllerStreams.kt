@@ -1965,7 +1965,10 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                                 waited += 400
                             }
                         }
-                        trySelectStream(data)?.let { recordSelection(it) }
+                        (trySelectStream(data) ?: if (effectiveMode == StreamAutoPlayMode.BEST_TESTED) {
+                            // Nothing met the picker's rules but links passed the test: play the top working one.
+                            com.nuvio.tv.core.player.StreamAutoPlaySelector.topWorkingFallback(data.flatMap { it.streams })
+                        } else null)?.let { recordSelection(it) }
                     }
                 }
                 searchSettled.complete(Unit)

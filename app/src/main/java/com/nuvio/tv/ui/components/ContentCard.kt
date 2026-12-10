@@ -136,7 +136,8 @@ fun ContentCard(
     }
     // Landscape cards are already 16:9 — expanded width equals base width (no size change).
     val expandedCardWidth = if (globalLandscape) baseCardWidth else baseCardHeight * BACKDROP_ASPECT_RATIO
-    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled
+    // Kable Killers: the trailer preview grows the card itself; the expand would stop it.
+    val effectiveExpandEnabled = focusedPosterBackdropExpandEnabled && !trailerPreviewOn
 
     var isFocused by remember { mutableStateOf(false) }
     // Nuvio KE port (card trailer preview): focus as the preview sees it, always tracked.

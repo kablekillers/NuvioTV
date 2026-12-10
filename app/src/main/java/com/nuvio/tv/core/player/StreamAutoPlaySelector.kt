@@ -64,6 +64,18 @@ object StreamAutoPlaySelector {
         return hardware + software
     }
 
+    /**
+     * "Best tested link" safety net: when no link meets the picker's quality rules but some links
+     * passed the test, the one shown first under TOP WORKING (sharpest it can play, then fastest)
+     * is played instead of making the viewer pick it. Never a link that failed recently.
+     */
+    fun topWorkingFallback(streams: List<Stream>): Stream? {
+        val playable = streams.filter { isPlayable(it) && BestLinkPicker.liveFacts(it).memory >= 0 }
+        val withinCap = playable.filterNot { AutoPlayQuality.isOverCap(it) }
+        return com.nuvio.tv.ui.screens.stream.VodLinkChecker.top(withinCap, 1).firstOrNull()
+            ?: com.nuvio.tv.ui.screens.stream.VodLinkChecker.top(playable, 1).firstOrNull()
+    }
+
     fun selectAutoPlayStream(
         streams: List<Stream>,
         mode: StreamAutoPlayMode,

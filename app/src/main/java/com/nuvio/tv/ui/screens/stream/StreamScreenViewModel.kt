@@ -889,6 +889,8 @@ class StreamScreenViewModel @Inject constructor(
                     val data = lastSuccessData
                     val pick = data?.let {
                         val ordered = StreamAutoPlaySelector.orderAddonStreams(it, installedAddonOrder, preferredServerNames)
+                        // Nothing met the picker's rules but links passed the test: play the top working one.
+                        val fallback = { if (settle) StreamAutoPlaySelector.topWorkingFallback(ordered.flatMap { group -> group.streams }) else null }
                         StreamAutoPlaySelector.selectAutoPlayStream(
                             streams = ordered.flatMap { group -> group.streams },
                             mode = StreamAutoPlayMode.BEST_TESTED,
@@ -899,7 +901,7 @@ class StreamScreenViewModel @Inject constructor(
                             selectedPlugins = playerSettings.streamAutoPlaySelectedPlugins,
                             preferredBingeGroup = persistedBingeGroup,
                             preferBingeGroupInSelection = persistedBingeGroup != null
-                        )
+                        ) ?: fallback()
                     }
                     if (pick != null && (settle || com.nuvio.tv.core.player.BestLinkPicker.isStrong(pick))) {
                         resolvedAutoPlayTarget = true
