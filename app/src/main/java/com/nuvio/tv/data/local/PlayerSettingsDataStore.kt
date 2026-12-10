@@ -539,6 +539,11 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
+    /**
+     * Set once the viewer picks an auto-play mode in this version or later. Until then "Best tested
+     * link" is on, even if an older version, another device or profile sync saved Manual.
+     */
+    private val streamAutoPlayModeChosenKey = booleanPreferencesKey("stream_auto_play_mode_chosen_v2")
     private val mergeAllSourcesKey = booleanPreferencesKey("merge_all_sources")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
@@ -929,7 +934,8 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
-                streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
+                streamAutoPlayMode = if (prefs[streamAutoPlayModeChosenKey] != true) StreamAutoPlayMode.BEST_TESTED
+                else prefs[streamAutoPlayModeKey]?.let {
                     runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.BEST_TESTED)
                 } ?: StreamAutoPlayMode.BEST_TESTED,
                 mergeAllSources = prefs[mergeAllSourcesKey] ?: false,
@@ -1286,6 +1292,7 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStreamAutoPlayMode(mode: StreamAutoPlayMode) {
         store().edit { prefs ->
             prefs[streamAutoPlayModeKey] = mode.name
+            prefs[streamAutoPlayModeChosenKey] = true
         }
     }
 

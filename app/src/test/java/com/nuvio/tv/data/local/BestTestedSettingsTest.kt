@@ -17,5 +17,6 @@ class BestTestedSettingsTest {
         // Created profiles mirror Profile 1 through the player-settings sync blob.
         assertFalse(shouldExcludePreferenceFromProfileSettingsSync("player_settings", "merge_all_sources"))
         assertFalse(shouldExcludePreferenceFromProfileSettingsSync("player_settings", "stream_auto_play_mode"))
+        assertFalse(shouldExcludePreferenceFromProfileSettingsSync("player_settings", "stream_auto_play_mode_chosen_v2"))
     }
 }
