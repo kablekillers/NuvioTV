@@ -94,7 +94,9 @@ class TrailerPreviewViewModel @Inject constructor(
 
     private fun logTiming(event: TrailerPreviewEvent) {
         val line = trailerPreviewTimingLine(event)
-        TrailerPreviewSettings.note(line.substringBefore(" tmdb:").substringBefore(" tt"))
+        // The item's last characters stay visible, so a card re-armed for different ids shows up.
+        val id = (event as? TrailerPreviewEvent.Armed)?.itemId?.takeLast(4)?.let { " …$it" }.orEmpty()
+        TrailerPreviewSettings.note(line.substringBefore(" tmdb:").substringBefore(" tt") + id)
         Log.d(TIMING_TAG, "+${event.sinceArmMs} ms $line")
     }
 

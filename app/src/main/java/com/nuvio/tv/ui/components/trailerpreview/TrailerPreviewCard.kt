@@ -34,9 +34,13 @@ internal fun Modifier.trailerPreviewCard(
     if (item.type != ContentType.MOVIE && item.type != ContentType.SERIES) return this
     if (item.id.startsWith("__placeholder") || item.name.isBlank()) return this
 
-    val candidate = remember(item.id, item.type) {
+    // Kable Killers: keyed by title and year, not id. Home swaps a card's id while it fills in
+    // details (and redraws its rows), which re-armed the preview over and over ("arm › arm › arm")
+    // so it never got as far as looking up the trailer.
+    val year = item.releaseInfo?.let { Regex("""\b(19|20)\d{2}\b""").find(it)?.value }.orEmpty()
+    val candidate = remember(item.id, item.type, item.name, year) {
         TrailerPreviewCandidate(
-            key = "${item.apiType}:${item.id}",
+            key = "${item.apiType}:${item.name.trim().lowercase()}:$year",
             itemId = item.id,
             title = item.name,
             releaseInfo = item.releaseInfo,

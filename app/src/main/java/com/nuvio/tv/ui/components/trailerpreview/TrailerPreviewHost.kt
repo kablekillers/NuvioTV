@@ -107,7 +107,7 @@ class TrailerPreviewHandle internal constructor(
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
             if (machine.isFocusedToken(token)) TrailerPreviewSettings.note("left")
             machine.leave(token)
-        }, 400)
+        }, LEAVE_GRACE_MS)
     }
 
     fun pushAnchor(anchor: TrailerPreviewAnchor) {
@@ -253,3 +253,6 @@ internal fun trailerPreviewKey(keyCode: Int): TrailerPreviewKey = when (keyCode)
         TrailerPreviewKey.VOLUME
     else -> TrailerPreviewKey.OTHER
 }
+
+/** A card that leaves composition and comes back within this long (Home redrawing a row) keeps its wait. */
+private const val LEAVE_GRACE_MS = 1_200L
