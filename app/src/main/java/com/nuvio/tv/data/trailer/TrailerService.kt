@@ -64,7 +64,9 @@ class TrailerService(
         val context = appContext ?: return null
         if (youtubeKey.isNullOrBlank()) return null
         return runCatching {
-            val stream = com.nuvio.tv.music.MusicStreamResolver.resolveVideo(context, youtubeKey)
+            // Skipped while Music is using the engine (see MusicStreamResolver.resolveTrailer).
+            val stream = com.nuvio.tv.music.MusicStreamResolver.resolveTrailer(context, youtubeKey)
+                ?: return@runCatching null
             com.nuvio.tv.music.MusicStreamResolver.rememberHeaders(stream.url, stream.headers)
             TrailerPlaybackSource(videoUrl = stream.url)
         }.onFailure { Log.w(TAG, "Engine trailer failed: ${it.message}") }.getOrNull()

@@ -51,6 +51,23 @@ object MusicStreamResolver {
 
     private val cache = ConcurrentHashMap<String, ResolvedMusicStream>()
 
+    /**
+     * One YouTube engine serves Music, the YouTube tab and trailers, and a lookup switches its
+     * sign-in and client as it goes. Since 1.1.27 poster trailers look up YouTube right away and
+     * keep going in the background, and one running alongside a song's lookup could leave the
+     * song with nothing to play. Lookups now take turns; trailers never wait for (or hold up)
+     * Music: they skip the engine while Music is busy or was used in the last few minutes.
+     */
+    private val engineLock = java.util.concurrent.locks.ReentrantLock(true)
+    @Volatile private var lastMusicUseAt = 0L
+    private const val TRAILER_QUIET_AFTER_MUSIC_MS = 5 * 60 * 1000L
+
+    /** Waits up to 8 s for a lookup already running; never forever (one that hangs can't block Music). */
+    private inline fun <T> withEngine(block: () -> T): T {
+        val locked = runCatching { engineLock.tryLock(8, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(false)
+        try { return block() } finally { if (locked) engineLock.unlock() }
+    }
+
     @Volatile
     private var initialized = false
 
@@ -88,7 +105,8 @@ object MusicStreamResolver {
     fun resolve(videoId: String): ResolvedMusicStream {
         cached(videoId)?.let { return it }
         if (MusicAddonRegistry.isAddonTrack(videoId)) return resolveAddon(videoId)
-        return resolveWith(videoId, AccountScope.MUSIC).also {
+        lastMusicUseAt = SystemClock.elapsedRealtime()
+        return withEngine { resolveWith(videoId, AccountScope.MUSIC) }.also {
             if (cache.size >= 64) cache.clear()
             cache[videoId] = it
         }
@@ -101,7 +119,24 @@ object MusicStreamResolver {
      */
     fun resolveVideo(context: Context, videoId: String): ResolvedMusicStream {
         init(context)
-        return resolveWith(videoId, AccountScope.ONETUBE)
+        return withEngine { resolveWith(videoId, AccountScope.ONETUBE) }
+    }
+
+    /**
+     * A trailer through the engine, only when Music isn't using it: not while a song plays or is
+     * being looked up, and not within a few minutes of Music last needing it. Null otherwise (the
+     * trailer falls back to its other sources).
+     */
+    fun resolveTrailer(context: Context, videoId: String): ResolvedMusicStream? {
+        init(context)
+        if (MusicPlayer.state.value.isPlaying) return null
+        if (SystemClock.elapsedRealtime() - lastMusicUseAt < TRAILER_QUIET_AFTER_MUSIC_MS && lastMusicUseAt != 0L) return null
+        if (!engineLock.tryLock()) return null
+        try {
+            return resolveWith(videoId, AccountScope.ONETUBE)
+        } finally {
+            engineLock.unlock()
+        }
     }
 
     private val headersByUrl = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
