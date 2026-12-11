@@ -85,6 +85,14 @@ jobs:
           path: candidate/*
           retention-days: 30
           if-no-files-found: error
+      # R8 mapping, kept with the run (not attached to the release) so obfuscated crash
+      # traces sent from TVs can be read back.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kable-Killers-TV-1.1.26-R8-Mapping
+          path: app/build/outputs/mapping/fullRelease/mapping.txt
+          retention-days: 90
+          if-no-files-found: warn
       - name: Remove signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/kable-killers-tv.jks" local.properties

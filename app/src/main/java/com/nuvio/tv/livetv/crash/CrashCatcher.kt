@@ -69,10 +69,16 @@ object CrashCatcher {
                             parts += "BEFORE THAT CRASH:"
                         }
                     }
-                    parts += frozen.readText()
+                    val freezeText = frozen.readText()
+                    parts += freezeText
+                    // Sent to Kable Killers on its own: a crash after the freeze was queued when it happened.
+                    queueForSending(app, Kind.FREEZE, "main", frozen.lastModified(), freezeText)
                     frozen.delete()
                 }
-                exitReport(app)?.let { parts += it }
+                exitReport(app)?.let {
+                    parts += it
+                    queueForSending(app, Kind.ANDROID_CLOSED, null, System.currentTimeMillis(), it)
+                }
                 if (parts.isNotEmpty()) {
                     val report = parts.joinToString("\n\n")
                     File(app.filesDir, FILE_NAME).writeText(report)
@@ -102,6 +108,8 @@ object CrashCatcher {
                 val file = File(app.filesDir, FILE_NAME)
                 // Saved for Settings › About › Crash report, and shown the next time the app opens.
                 runCatching { file.writeText(report) }
+                // Only written down now; it's sent on a later start (never while crashing).
+                queueForSending(app, Kind.CRASH, thread.name, System.currentTimeMillis(), report)
                 Log.e(TAG, report)
                 runCatching {
                     app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -113,6 +121,66 @@ object CrashCatcher {
             } catch (t: Throwable) {
                 previous?.uncaughtException(thread, error)
             }
+        }
+    }
+
+    // ------------------------------------------------------------------ sending to Kable Killers
+
+    enum class Kind(val headline: String, val tag: String) {
+        CRASH("The app crashed.", "crash"),
+        FREEZE("The app froze.", "freeze"),
+        ANDROID_CLOSED("Android closed the app.", "closed"),
+    }
+
+    private const val OUTBOX_DIR = "crash_outbox"
+    private const val OUTBOX_MAX = 20
+    private const val OUTBOX_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+
+    /**
+     * Writes a report into the outbox (a plain file per report), headed like Kable Killers
+     * Mobile's crash email. Called on the crashing thread, so it only writes a file: sending
+     * happens on a later start ([pendingReports], [markSent]).
+     */
+    fun queueForSending(context: Context, kind: Kind, threadName: String?, atMs: Long, report: String) {
+        runCatching {
+            val dir = File(context.filesDir, OUTBOX_DIR).apply { mkdirs() }
+            val versionName = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull() ?: BuildConfig.VERSION_NAME
+            val text = buildString {
+                appendLine(kind.headline)
+                appendLine("When: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", java.util.Locale.US).format(java.util.Date(atMs))}")
+                appendLine("App version: $versionName (${BuildConfig.VERSION_CODE}) ${if (BuildConfig.DEBUG) "debug" else "release"}")
+                appendLine("TV: ${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+                appendLine("Thread: ${threadName ?: "—"}")
+                appendLine()
+                append(report.trimEnd())
+            }
+            val file = File(dir, "$atMs-${kind.tag}.txt")
+            val tmp = File(dir, file.name + ".tmp")
+            tmp.writeText(text)
+            tmp.renameTo(file)
+        }
+    }
+
+    /** Reports waiting to be sent, oldest first. Very old or surplus ones are dropped. */
+    fun pendingReports(context: Context): List<File> {
+        val dir = File(context.filesDir, OUTBOX_DIR)
+        val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".txt") }?.sortedBy { it.name }.orEmpty()
+        val now = System.currentTimeMillis()
+        val (stale, fresh) = files.partition { now - it.lastModified() > OUTBOX_MAX_AGE_MS }
+        stale.forEach { it.delete() }
+        // Keep the newest ones if a crash loop filled the outbox.
+        fresh.dropLast(OUTBOX_MAX).forEach { it.delete() }
+        dir.listFiles { f -> f.name.endsWith(".tmp") && now - f.lastModified() > 60_000 }?.forEach { it.delete() }
+        return fresh.takeLast(OUTBOX_MAX)
+    }
+
+    /** Removes a report once it has been sent. */
+    fun markSent(file: File) {
+        if (!file.delete() && file.exists()) {
+            // Couldn't delete: rename so it isn't sent twice.
+            file.renameTo(File(file.parentFile, file.name + ".sent"))
         }
     }
 

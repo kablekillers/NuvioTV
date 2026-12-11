@@ -102,7 +102,38 @@ class KableKillersBackupService @Inject constructor(
     fun onAppStart() {
         if (!enabled) return
         scope.launch { runCatching { ping() }.onFailure { Log.w(TAG, "Backup check-in failed: ${it.message}") } }
+        scope.launch { sendPendingCrashReports() }
         startLoops()
+    }
+
+    /**
+     * Sends crash, freeze and Android-closed reports saved by CrashCatcher on earlier runs, once
+     * this TV has its backup device key (it may get it during this start, after sign-in). Each is
+     * deleted only after it's sent; anything that fails stays for a later start.
+     */
+    private suspend fun sendPendingCrashReports() {
+        val crash = com.nuvio.tv.livetv.crash.CrashCatcher
+        if (crash.pendingReports(context).isEmpty()) return
+        // Up to 10 minutes for the device key to arrive this start.
+        var waited = 0L
+        while (store.deviceKey() == null) {
+            if (waited >= 10 * 60_000L) return
+            delay(15_000L); waited += 15_000L
+        }
+        delay(20_000L) // let the app finish starting first
+        for (file in crash.pendingReports(context)) {
+            val text = runCatching { file.readText() }.getOrNull()
+            if (text.isNullOrBlank()) { crash.markSent(file); continue }
+            val sent = sendReport(text.take(60_000), kind = "crash")
+            if (sent.isSuccess) {
+                crash.markSent(file)
+                Log.i(TAG, "Crash report ${file.name} sent (${sent.getOrNull()})")
+            } else {
+                Log.w(TAG, "Crash report ${file.name} not sent, will retry next start: ${sent.exceptionOrNull()?.message}")
+                return
+            }
+            delay(2_000L)
+        }
     }
 
     /**
