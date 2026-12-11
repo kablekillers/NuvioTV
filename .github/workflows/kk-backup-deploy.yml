@@ -110,6 +110,15 @@ jobs:
           if [ "$(cat secrets.json)" != "{}" ]; then $WRANGLER secret bulk secrets.json; fi
           rm -f secrets.json
 
+      # Yahoo Fantasy was removed: its secrets are deleted if they're still on the Worker.
+      - name: Remove old Yahoo Fantasy secrets
+        if: steps.secrets.outputs.ready == 'true'
+        run: |
+          for name in YAHOO_CLIENT_ID YAHOO_CLIENT_SECRET; do
+            if $WRANGLER secret list 2>/dev/null | grep -q "\"$name\""; then
+              echo "y" | $WRANGLER secret delete "$name" && echo "Deleted $name"
+            fi
+          done
       - name: Check the live Worker
         if: steps.secrets.outputs.ready == 'true'
         env:

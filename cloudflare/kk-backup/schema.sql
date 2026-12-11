@@ -112,3 +112,7 @@ CREATE TABLE IF NOT EXISTS reports (
   text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
+
+-- Yahoo Fantasy was tried and removed (Dec 2026): drop its tables and the sign-ins kept in them.
+DROP TABLE IF EXISTS yahoo_links;
+DROP TABLE IF EXISTS yahoo_states;
