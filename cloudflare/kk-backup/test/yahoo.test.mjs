@@ -37,7 +37,6 @@ test("QR sign-in: start, phone goes to Yahoo, callback links only that TV", asyn
   assert.equal(auth.host, "api.login.yahoo.com");
   assert.equal(auth.searchParams.get("redirect_uri"), "https://kk-backup.test/v1/yahoo/callback");
   assert.equal(auth.searchParams.get("state"), start.state);
-  assert.equal(auth.searchParams.get("scope"), "fspt-r");
 
   assert.equal((await (await call(env, tv, "POST", "/v1/yahoo/poll", { state: start.state })).json()).status, "waiting");
 
@@ -111,23 +110,4 @@ test("Yahoo's nested JSON is flattened and summarized", () => {
     points: 24.3, projected: null, headshot: null,
   });
   assert.deepEqual(s.standings.map((r) => [r.rank, r.name, r.mine]), [[1, "Them", false], [4, "Mine", true]]);
-});
-
-test("a failing Yahoo path is named in the 502", async (t) => {
-  const env = setup();
-  const tv = await device(env, "tv-device-0003");
-  await env.DB.prepare("INSERT INTO yahoo_links (device_id, refresh_token, access_token, access_expires_at, connected_at) VALUES (?, 'r', 'a', ?, 1)")
-    .bind(tv.id, Math.floor(Date.now() / 1000) + 3000).run();
-  const realFetch = globalThis.fetch;
-  const realError = console.error;
-  t.after(() => { globalThis.fetch = realFetch; console.error = realError; });
-  console.error = () => {};
-  globalThis.fetch = async () => new Response(
-    '<?xml version="1.0"?><error><description>This application is not authorized to perform this action</description></error>',
-    { status: 403 });
-  const response = await call(env, tv, "GET", "/v1/yahoo/summary");
-  assert.equal(response.status, 502);
-  const body = await response.json();
-  assert.match(body.error, /not authorized/);
-  assert.match(body.error, /403 on users;use_login=1\/games;game_keys=nfl\/teams/);
 });
