@@ -112,3 +112,20 @@ CREATE TABLE IF NOT EXISTS reports (
   text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_reports_created ON reports(created_at DESC);
+
+-- Yahoo Fantasy (Sports Hub): each TV's own Yahoo sign-in, kept here so the Client Secret never
+-- reaches the app. yahoo_states are the 15-minute QR sign-ins.
+CREATE TABLE IF NOT EXISTS yahoo_links (
+  device_id TEXT PRIMARY KEY,
+  refresh_token TEXT NOT NULL,
+  access_token TEXT,
+  access_expires_at INTEGER NOT NULL DEFAULT 0,
+  connected_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS yahoo_states (
+  state TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  done_at INTEGER,
+  error TEXT
+);

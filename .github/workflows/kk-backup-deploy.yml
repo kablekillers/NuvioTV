@@ -7,6 +7,8 @@ name: Kable Killers Backup - Deploy to Cloudflare
 #   KK_BACKUP_ADMIN_PASSWORD  password for the owner page (/admin), 8+ characters
 #   KK_BACKUP_RESTORE_PIN     PIN for setting up a new device while Nuvio is down, 6+ digits
 #   KK_BACKUP_RESEND_API_KEY  Resend sending-only key, so problem/crash reports are emailed (optional)
+#   YAHOO_CLIENT_ID           Yahoo developer app Client ID, for Yahoo Fantasy in the Sports Hub (optional)
+#   YAHOO_CLIENT_SECRET       Yahoo developer app Client Secret (optional)
 # This repository is public: nothing secret is ever printed.
 
 on:
@@ -38,6 +40,8 @@ jobs:
       ADMIN_PASSWORD: ${{ secrets.KK_BACKUP_ADMIN_PASSWORD }}
       RESTORE_PIN: ${{ secrets.KK_BACKUP_RESTORE_PIN }}
       RESEND_API_KEY: ${{ secrets.KK_BACKUP_RESEND_API_KEY }}
+      YAHOO_CLIENT_ID: ${{ secrets.YAHOO_CLIENT_ID }}
+      YAHOO_CLIENT_SECRET: ${{ secrets.YAHOO_CLIENT_SECRET }}
       WRANGLER: npx --yes wrangler@4
       DB_NAME: kable-killers-backup
     steps:
@@ -102,6 +106,9 @@ jobs:
             if ((process.env.ADMIN_PASSWORD || "").length >= 8) out.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
             if (/^\d{6,}$/.test(process.env.RESTORE_PIN || "")) out.RESTORE_PIN = process.env.RESTORE_PIN;
             if (/^re_\S{8,}$/.test(process.env.RESEND_API_KEY || "")) out.RESEND_API_KEY = process.env.RESEND_API_KEY;
+            const yid = (process.env.YAHOO_CLIENT_ID || "").trim(), ysecret = (process.env.YAHOO_CLIENT_SECRET || "").trim();
+            if (yid.length >= 8 && ysecret.length >= 8) { out.YAHOO_CLIENT_ID = yid; out.YAHOO_CLIENT_SECRET = ysecret; }
+            else console.log("::warning::YAHOO_CLIENT_ID / YAHOO_CLIENT_SECRET missing: Yahoo Fantasy stays off.");
             require("fs").writeFileSync("secrets.json", JSON.stringify(out));
             if (!out.ADMIN_PASSWORD) console.log("::warning::KK_BACKUP_ADMIN_PASSWORD missing or shorter than 8 characters: owner page stays off.");
             if (!out.RESTORE_PIN) console.log("::warning::KK_BACKUP_RESTORE_PIN missing or not 6+ digits: restore-PIN sign-in stays off.");

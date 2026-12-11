@@ -14,6 +14,7 @@
 //   POST /v1/vpn/claim device key          -> this device's built-in VPN config (from the owner's pool)
 //   POST /v1/report    device key + text   -> a diagnostic report saved under a short code (KK-XXXXXX),
 //                                             and emailed to the owner when RESEND_API_KEY is set
+//   /v1/yahoo/*        device key          -> Yahoo Fantasy in the Sports Hub (see yahoo.js)
 // QR link page (owner scans and approves): /link/<code>
 // Owner page: /admin (password = ADMIN_PASSWORD secret)
 
@@ -23,6 +24,9 @@ import { handlePush, handleUnlock } from "./edit.js";
 import { claimConfig } from "./vpn.js";
 import { saveReport, getReport } from "./reports.js";
 import { emailReport } from "./email.js";
+import {
+  handleYahooCallback, handleYahooDisconnect, handleYahooGo, handleYahooPoll, handleYahooStart, handleYahooSummary,
+} from "./yahoo.js";
 import { captureProfileOne, NuvioUnauthorized, NuvioUnavailable, verifyNuvioUser } from "./nuvio.js";
 import {
   authenticateDevice, clearPinFailures, clearUploadLease, getCurrent, originOf, pinBlocked, recordPinFailure,
@@ -199,6 +203,19 @@ export default {
       if (!env.DB) return json({ error: "Backup database is not connected" }, 503);
       if (url.pathname === "/admin" || url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       if (url.pathname.startsWith("/link/")) return await handleLinkPage(request, env, url);
+      if (request.method === "GET" && url.pathname.startsWith("/yahoo/go/")) return await handleYahooGo(request, env, url);
+      if (route === "GET /v1/yahoo/callback") return await handleYahooCallback(request, env, url);
+      if (url.pathname.startsWith("/v1/yahoo/")) {
+        const device = await deviceFromRequest(request, env);
+        if (!device) return json({ error: "Unknown or blocked device" }, 401);
+        switch (route) {
+          case "POST /v1/yahoo/start": return await handleYahooStart(request, env, url, device);
+          case "POST /v1/yahoo/poll": return await handleYahooPoll(request, env, device);
+          case "GET /v1/yahoo/summary": return await handleYahooSummary(request, env, url, device);
+          case "POST /v1/yahoo/disconnect": return await handleYahooDisconnect(request, env, device);
+          default: return json({ error: "Not found" }, 404);
+        }
+      }
       switch (route) {
         case "POST /v1/sync": return await handleSync(request, env);
         case "POST /v1/ping": return await handlePing(request, env);
