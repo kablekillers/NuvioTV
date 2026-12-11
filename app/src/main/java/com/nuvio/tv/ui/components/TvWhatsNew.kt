@@ -58,6 +58,11 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.27" to listOf(
+            "\"Auto-play best tested link\" is back on for everyone. It now plays the top working link even when no link reaches the usual quality bar.",
+            "Trailers play when you rest on a poster on Home, and find their trailer faster.",
+            "Crash reports send themselves to Kable Killers the next time the app opens, so problems get fixed sooner.",
+        ),
         "1.1.26" to listOf(
             "4K links no longer buffer on Fire Sticks and Onn sticks: on low-end devices auto-play starts the best 1080p link instead.",
             "New: Settings → Playback → Max auto-play quality (Auto, 1080p or 4K), set per device.",
