@@ -14,6 +14,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,10 +98,23 @@ class TrailerPreviewViewModel @Inject constructor(
         Log.d(TIMING_TAG, "+${event.sinceArmMs} ms $line")
     }
 
+    /**
+     * Lookups in flight, by card. Kable Killers: a lookup keeps running after the preview stops
+     * waiting for it (or the viewer moves on), so it finishes and is cached; coming back to that
+     * poster then plays at once instead of starting the slow lookup over.
+     */
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<TrailerPreviewSource?>>()
+
     private suspend fun resolve(candidate: TrailerPreviewCandidate): TrailerPreviewSource? {
-        val found = kotlinx.coroutines.withTimeoutOrNull(20_000) {
-            withContext(Dispatchers.IO) { resolveTrailerPreviewSource(trailerService, tmdbService, candidate) }
-        }
+        val lookup = inFlight[candidate.key]?.takeIf { it.isActive }
+            ?: viewModelScope.async(Dispatchers.IO) {
+                // Found trailers are cached by the trailer lookup itself.
+                runCatching { resolveTrailerPreviewSource(trailerService, tmdbService, candidate) }.getOrNull()
+            }.also { job ->
+                inFlight[candidate.key] = job
+                job.invokeOnCompletion { inFlight.remove(candidate.key, job) }
+            }
+        val found = kotlinx.coroutines.withTimeoutOrNull(RESOLVE_WAIT_MS) { lookup.await() }
         TrailerPreviewSettings.note(
             when {
                 found == null -> "no trailer found"
@@ -113,6 +127,8 @@ class TrailerPreviewViewModel @Inject constructor(
 }
 
 private const val TAG = "TrailerPreview"
+/** How long a focused poster waits for its trailer lookup before giving up this time. */
+private const val RESOLVE_WAIT_MS = 30_000L
 private const val TIMING_TAG = "TrailerPreviewTiming"
 
 internal fun trailerPreviewTimingLine(event: TrailerPreviewEvent): String = when (event) {

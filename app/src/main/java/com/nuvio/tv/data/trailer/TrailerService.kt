@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -112,35 +113,32 @@ class TrailerService(
         try {
             Log.d(TAG, "Searching trailer: title=$title, year=$year, tmdbId=$tmdbId, type=$type")
 
-            // Nuvio KE port: IMDb first. It plays the trailer IMDb features on the title page as a plain
-            // mp4 (720p-1080p), so it works when YouTube blocks the TV. Null falls through to YouTube.
-            imdbTrailerResolver?.let { resolver ->
+            // Nuvio KE port: IMDb plays the trailer IMDb features on the title page as a plain mp4
+            // (720p-1080p), so it works when YouTube blocks the TV. Kable Killers: IMDb (a WebView, up
+            // to 45 s on a slow stick) and the TMDB/YouTube lookup now run side by side and the first
+            // trailer found wins. One after the other, new titles took over 20 s on Fire/Onn sticks
+            // and the poster preview gave up before either answered.
+            val imdbPath: suspend () -> TrailerPlaybackSource? = path@{
+                val resolver = imdbTrailerResolver ?: return@path null
                 val imdbId = tmdbId?.toIntOrNull()?.let { id ->
                     runCatching { tmdbService.tmdbToImdb(id, if (type == "series" || type == "tv") "tv" else "movie") }
                         .getOrNull()
-                }
-                if (imdbId != null) {
-                    val imdbSource = resolver.resolve(imdbId)
-                    if (imdbSource != null) {
-                        cache[cacheKey] = imdbSource
-                        return@withContext imdbSource
-                    }
-                    Log.d(TAG, "No IMDb trailer for $imdbId; trying YouTube")
-                }
+                } ?: return@path null
+                resolver.resolve(imdbId).also { if (it == null) Log.d(TAG, "No IMDb trailer for $imdbId") }
             }
-
-            // TMDB-first path. Gated on `useTrailers` above so the
-            // user's toggle in TMDB enrichment settings is honored.
-            val tmdbSource = getTrailerPlaybackSourceFromTmdbId(
-                tmdbId = tmdbId,
-                type = type,
-                title = title,
-                year = year,
-                languageOverride = tmdbLanguage
-            )
-            if (tmdbSource != null) {
-                cache[cacheKey] = tmdbSource
-                return@withContext tmdbSource
+            val tmdbPath: suspend () -> TrailerPlaybackSource? = {
+                getTrailerPlaybackSourceFromTmdbId(
+                    tmdbId = tmdbId,
+                    type = type,
+                    title = title,
+                    year = year,
+                    languageOverride = tmdbLanguage
+                )
+            }
+            val found = firstFound(imdbPath, tmdbPath)
+            if (found != null) {
+                cache[cacheKey] = found
+                return@withContext found
             }
             Log.w(TAG, "TMDB path exhausted; no YouTube trailer key resolved for backend /trailer fallback")
             // Only cache negative result if tmdbId was available — if null, enrichment
@@ -160,6 +158,26 @@ class TrailerService(
             Log.e(TAG, "Error fetching trailer for $title: ${e.message}", e)
             null
         }
+    }
+
+    /** Runs both lookups at once; the first non-null result wins and the other is cancelled. */
+    private suspend fun firstFound(
+        a: suspend () -> TrailerPlaybackSource?,
+        b: suspend () -> TrailerPlaybackSource?
+    ): TrailerPlaybackSource? = kotlinx.coroutines.coroutineScope {
+        val results = kotlinx.coroutines.channels.Channel<TrailerPlaybackSource?>(2)
+        val jobs = listOf(a, b).map { lookup ->
+            launch {
+                val r = try { lookup() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                    Log.w(TAG, "Trailer lookup failed: ${e.message}"); null
+                }
+                results.send(r)
+            }
+        }
+        var winner: TrailerPlaybackSource? = null
+        repeat(jobs.size) { if (winner == null) winner = results.receive() }
+        jobs.forEach { it.cancel() }
+        winner
     }
 
     /**
