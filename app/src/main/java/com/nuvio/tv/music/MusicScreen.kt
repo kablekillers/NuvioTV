@@ -700,6 +700,44 @@ fun MusicScreen(
         }
     }
 
+    // YouTube refused the song because Music isn't signed in: say so, with a way to sign in,
+    // instead of play doing nothing. Other playback errors show as a short message.
+    var signInPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(playback.error) {
+        val error = playback.error ?: return@LaunchedEffect
+        if (error == MusicStreamResolver.SIGN_IN_MESSAGE) {
+            if (!account.signedIn) signInPrompt = true
+        } else if (!showNowPlaying) {
+            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    if (signInPrompt && !showAccount) {
+        Dialog(onDismissRequest = { signInPrompt = false }) {
+            val firstButton = remember { FocusRequester() }
+            Column(
+                modifier = Modifier
+                    .background(Color(0xFF17171B), RoundedCornerShape(18.dp))
+                    .padding(28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text("Sign in to play music", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "YouTube has started asking this TV to sign in before it plays songs. Sign in with any Google account and music works again.",
+                    color = Color(0xFFCFC9BE), fontSize = 16.sp
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SignInPromptButton("Sign in", Modifier.focusRequester(firstButton)) {
+                        signInPrompt = false
+                        showAccount = true
+                        accountViewModel.startSignIn()
+                    }
+                    SignInPromptButton("Not now") { signInPrompt = false }
+                }
+            }
+            LaunchedEffect(Unit) { runCatching { firstButton.requestFocus() } }
+        }
+    }
+
     if (showAccount) {
         MusicOverlayDialog(onDismiss = { showAccount = false }) {
             MusicAccountScreen(
@@ -1146,4 +1184,22 @@ private fun browseTypeOf(browseId: String): BrowseType = when {
     browseId.startsWith("VL") || browseId.startsWith("PL") ||
         browseId.startsWith("OLAK5uy_") -> BrowseType.PLAYLIST
     else -> BrowseType.OTHER
+}
+
+@Composable
+private fun SignInPromptButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Text(
+        label,
+        color = if (focused) Color(0xFF111111) else Color.White,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        modifier = modifier
+            .clip(shape)
+            .background(if (focused) Color(0xFFE9B949) else Color.White.copy(alpha = 0.08f), shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 10.dp)
+    )
 }

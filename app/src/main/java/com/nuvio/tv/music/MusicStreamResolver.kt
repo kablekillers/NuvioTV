@@ -106,10 +106,42 @@ object MusicStreamResolver {
         cached(videoId)?.let { return it }
         if (MusicAddonRegistry.isAddonTrack(videoId)) return resolveAddon(videoId)
         lastMusicUseAt = SystemClock.elapsedRealtime()
-        return withEngine { resolveWith(videoId, AccountScope.MUSIC) }.also {
+        val remember = { stream: ResolvedMusicStream ->
             if (cache.size >= 64) cache.clear()
-            cache[videoId] = it
+            cache[videoId] = stream
+            stream
         }
+        val first = runCatching { withEngine { resolveWith(videoId, AccountScope.MUSIC) } }
+        first.getOrNull()?.let { return remember(it) }
+        val error = first.exceptionOrNull() ?: IllegalStateException("This track can't be played.")
+        // YouTube has started refusing Music tracks to signed-out TVs (its "confirm you're not a
+        // bot" check, by connection). Music has its own sign-in; when it has none but the YouTube
+        // tab is signed in, that account is used for the track instead.
+        val context = appContext
+        val musicSignedIn = context?.let { hasAccounts(it, AccountScope.MUSIC) } ?: true
+        if (!musicSignedIn && context != null && hasAccounts(context, AccountScope.ONETUBE)) {
+            Log.i(TAG, "Music isn't signed in; trying $videoId with the YouTube tab's sign-in")
+            runCatching { withEngine { resolveWith(videoId, AccountScope.ONETUBE) } }.getOrNull()?.let { return remember(it) }
+        }
+        if (!musicSignedIn && looksLikeSignInWall(error)) throw MusicSignInRequired()
+        throw error
+    }
+
+    /** YouTube wants a signed-in account before it gives this TV Music tracks. */
+    class MusicSignInRequired : IllegalStateException(SIGN_IN_MESSAGE)
+
+    const val SIGN_IN_MESSAGE = "YouTube wants you to sign in before it plays music on this TV."
+
+    private fun hasAccounts(context: Context, scope: AccountScope): Boolean = withEngine {
+        runCatching { YouTubeAccountScopes.accounts(context, scope).isNotEmpty() }.getOrDefault(false)
+    }
+
+    /** Failures that come from YouTube's sign-in wall (not a removed, private or region-locked track). */
+    private fun looksLikeSignInWall(error: Throwable): Boolean {
+        val message = error.message.orEmpty().lowercase()
+        if (listOf("removed", "private", "country", "copyright").any { it in message }) return false
+        return "sign in" in message || "bot" in message || "didn't answer" in message ||
+            "didn't return an audio stream" in message || "can't be played" in message || "age-restricted" in message
     }
 
     /**
