@@ -160,23 +160,42 @@ class TrailerService(
         }
     }
 
-    /** Runs both lookups at once; the first non-null result wins and the other is cancelled. */
+    /**
+     * Runs both lookups at once; the first non-null result wins and the other is cancelled.
+     * A lookup's own cancellation (the caller moved on) still surfaces as a
+     * CancellationException rather than "no trailer", so it isn't cached as a miss.
+     */
     private suspend fun firstFound(
         a: suspend () -> TrailerPlaybackSource?,
         b: suspend () -> TrailerPlaybackSource?
     ): TrailerPlaybackSource? = kotlinx.coroutines.coroutineScope {
-        val results = kotlinx.coroutines.channels.Channel<TrailerPlaybackSource?>(2)
+        val results = kotlinx.coroutines.channels.Channel<Result<TrailerPlaybackSource?>>(2)
         val jobs = listOf(a, b).map { lookup ->
             launch {
-                val r = try { lookup() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                    Log.w(TAG, "Trailer lookup failed: ${e.message}"); null
+                val r = try {
+                    Result.success(lookup())
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    Result.success(null)
+                } catch (e: Throwable) {
+                    Result.failure(e)
                 }
-                results.send(r)
+                results.trySend(r)
             }
         }
         var winner: TrailerPlaybackSource? = null
-        repeat(jobs.size) { if (winner == null) winner = results.receive() }
+        var cancelled: kotlinx.coroutines.CancellationException? = null
+        repeat(jobs.size) {
+            if (winner != null || cancelled != null) return@repeat
+            val r = results.receive()
+            val error = r.exceptionOrNull()
+            when {
+                error is kotlinx.coroutines.CancellationException -> cancelled = error
+                error != null -> Log.w(TAG, "Trailer lookup failed: ${error.message}")
+                else -> winner = r.getOrNull()
+            }
+        }
         jobs.forEach { it.cancel() }
+        cancelled?.let { throw it }
         winner
     }
 
