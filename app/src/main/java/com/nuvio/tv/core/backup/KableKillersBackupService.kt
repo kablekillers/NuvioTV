@@ -461,45 +461,6 @@ class KableKillersBackupService @Inject constructor(
         response.string("code") ?: error("No code came back.")
     }
 
-    // ---------- Yahoo Fantasy (Sports Hub) ----------
-    // The Worker keeps this TV's Yahoo sign-in; the app only ever sees the summary.
-
-    private fun yahooAuth(): Pair<KableKillersBackupClient, String> {
-        val api = client ?: error("Yahoo Fantasy isn't set up in this build.")
-        val key = store.deviceKey() ?: error("Sign in to Kable Killers on this TV first.")
-        return api to key
-    }
-
-    suspend fun yahooStart(): Result<com.nuvio.tv.core.fantasy.YahooConnectStart> = runCatching {
-        val (api, key) = yahooAuth()
-        val response = api.post("/v1/yahoo/start", buildJsonObject {}, bearer = key, deviceId = store.deviceId)
-        com.nuvio.tv.core.fantasy.YahooConnectStart(
-            state = response.string("state") ?: error("No sign-in code came back."),
-            url = response.string("url") ?: error("No sign-in link came back."),
-            expiresInSeconds = response.string("expires_in")?.toIntOrNull() ?: 900,
-        )
-    }
-
-    /** "waiting", "connected", "failed: <why>" or "expired". */
-    suspend fun yahooPoll(state: String): Result<String> = runCatching {
-        val (api, key) = yahooAuth()
-        val response = api.post("/v1/yahoo/poll", buildJsonObject { put("state", state) }, bearer = key, deviceId = store.deviceId)
-        val status = response.string("status") ?: "waiting"
-        if (status == "failed") "failed: ${response.string("error").orEmpty()}" else status
-    }
-
-    suspend fun yahooSummary(teamKey: String?): Result<com.nuvio.tv.core.fantasy.YahooFantasySummary> = runCatching {
-        val (api, key) = yahooAuth()
-        val query = teamKey?.let { "?team=" + java.net.URLEncoder.encode(it, "UTF-8") }.orEmpty()
-        json.decodeFromString(com.nuvio.tv.core.fantasy.YahooFantasySummary.serializer(), api.get("/v1/yahoo/summary$query", key, store.deviceId))
-    }
-
-    suspend fun yahooDisconnect(): Result<Unit> = runCatching {
-        val (api, key) = yahooAuth()
-        api.post("/v1/yahoo/disconnect", buildJsonObject {}, bearer = key, deviceId = store.deviceId)
-        Unit
-    }
-
     suspend fun ping() {
         val api = client ?: return
         val key = store.deviceKey() ?: return

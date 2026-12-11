@@ -108,7 +108,7 @@ private val Soft = Color(0xFFCFC9BE)
 
 private enum class HubView(val label: String) {
     // "All" tab only
-    ALL_SPORTS("All Sports"), LIVE_EVENTS("Live Events"), US_CHANNELS("US Channels"), MY_TEAMS("My Teams"), FANTASY("Fantasy"), SEARCH("🔍 Search"),
+    ALL_SPORTS("All Sports"), LIVE_EVENTS("Live Events"), US_CHANNELS("US Channels"), MY_TEAMS("My Teams"), SEARCH("🔍 Search"),
     // Each sport's tabs
     CHANNELS("NFL Channels"), LIVE("Live Now"), UPCOMING("Upcoming"), FINAL("Final"), EVENTS("Events"),
     REPLAYS("Replays"), HIGHLIGHTS("Highlights"), STANDINGS("Standings"),
@@ -116,9 +116,9 @@ private enum class HubView(val label: String) {
 
 /** Tabs under "All" (league = null) or under one sport. NFL keeps NFL Channels first. */
 private fun viewsFor(league: SportsLeague?): List<HubView> = if (league == null) {
-    listOf(HubView.ALL_SPORTS, HubView.LIVE_EVENTS, HubView.US_CHANNELS, HubView.MY_TEAMS, HubView.FANTASY, HubView.SEARCH)
+    listOf(HubView.ALL_SPORTS, HubView.LIVE_EVENTS, HubView.US_CHANNELS, HubView.MY_TEAMS, HubView.SEARCH)
 } else buildList {
-    if (league == SportsLeague.NFL) { add(HubView.CHANNELS); add(HubView.FANTASY) }
+    if (league == SportsLeague.NFL) add(HubView.CHANNELS)
     if (league.scoreboardPath != null) addAll(listOf(HubView.LIVE, HubView.UPCOMING, HubView.FINAL))
     // Add-on events: WWE has no ESPN schedule; boxing isn't on ESPN's UFC feed.
     if (league.scoreboardPath == null || league == SportsLeague.UFC) add(HubView.EVENTS)
@@ -543,8 +543,6 @@ fun SportsHubScreen(repository: SportsEventRepository = SportsEventRepository.sh
                     standings == null -> InfoPanel("Standings aren't available for ${selectedLeague.label}.")
                     else -> standings!!.groups.forEach { group -> StandingsTable(selectedLeague, group, prefs) }
                 }
-                // Yahoo Fantasy Football (signed in on the phone; see SportsFantasy.kt).
-                view == HubView.FANTASY -> FantasyPanel()
                 view == HubView.MY_TEAMS -> when {
                     prefs.favoriteTeams.isEmpty() -> InfoPanel("Open a game and choose Follow on a team, or press OK on a team in Standings. Its games from every league will show up here.")
                     myTeamGames == null -> InfoPanel("Finding your teams' games…")
