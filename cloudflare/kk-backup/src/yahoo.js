@@ -74,6 +74,8 @@ export async function handleYahooGo(request, env, url) {
   target.searchParams.set("redirect_uri", redirectUri(env, url.origin));
   target.searchParams.set("response_type", "code");
   target.searchParams.set("state", state);
+  // Fantasy Sports read access, asked for explicitly so the token carries it.
+  target.searchParams.set("scope", "fspt-r");
   return Response.redirect(target.toString(), 302);
 }
 
@@ -209,8 +211,11 @@ async function yahooGet(env, origin, link, path) {
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const message = /<description>([^<]+)</.exec(text)?.[1] || /"description"\s*:\s*"([^"]+)"/.exec(text)?.[1];
-      const error = new Error(message || `Yahoo Fantasy answered ${response.status}`);
+      const base = path.split("?")[0];
+      console.error(`Yahoo Fantasy ${response.status} on ${base}: ${message || "(no description)"}`);
+      const error = new Error(`${message || `Yahoo Fantasy answered ${response.status}`} (${response.status} on ${base})`);
       error.status = response.status;
+      error.path = base;
       throw error;
     }
     return flatten((await response.json()).fantasy_content || {});
