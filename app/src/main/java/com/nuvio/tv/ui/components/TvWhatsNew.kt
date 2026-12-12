@@ -61,6 +61,7 @@ internal object TvWhatsNewNotes {
         "1.1.28" to listOf(
             "Fixed Music doing nothing when you press play: if YouTube asks this TV to sign in, Music now uses your YouTube sign-in or asks you to sign in.",
             "Trailers and Music no longer get in each other's way.",
+            "Search shows the same search rows, in the same order, that you set in Kable Killers Mobile (Settings > Homescreen > Search rows).",
         ),
         "1.1.27" to listOf(
             "\"Auto-play best tested link\" is back on for everyone. It now plays the top working link even when no link reaches the usual quality bar.",
