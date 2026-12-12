@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.nuvio.tv.core.auth.AuthManager
 import com.nuvio.tv.core.sync.AddonSyncService
 import javax.inject.Inject
@@ -83,7 +84,11 @@ class AddonRepositoryImpl(
         private const val MANIFEST_CACHE_KEY = "manifests_v2"
         private const val LEGACY_MANIFEST_CACHE_KEY = "manifests"
         private const val MANIFEST_SUFFIX = "/manifest.json"
-        private const val MANIFEST_CACHE_TTL_MS = 6 * 60 * 60 * 1000L 
+        private const val MANIFEST_CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+        /** One add-on manifest request may take this long before it's retried later. */
+        private const val MANIFEST_FETCH_TIMEOUT_MS = 15_000L
+        /** Waits between retries of manifests that couldn't be fetched. */
+        private val MANIFEST_RETRY_DELAYS_MS = listOf(3_000L, 8_000L, 20_000L, 45_000L, 90_000L)
     }
 
     private val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -192,6 +197,21 @@ class AddonRepositoryImpl(
         }
     }
 
+    /** Waits (up to [timeoutMs]) until the device says it has a working internet connection. */
+    private suspend fun awaitInternet(timeoutMs: Long) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return
+        withTimeoutOrNull(timeoutMs) {
+            while (true) {
+                val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull()
+                if (caps != null &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                ) return@withTimeoutOrNull
+                delay(1_000L)
+            }
+        }
+    }
+
     private suspend fun loadManifestCacheFromDisk() = kotlinx.coroutines.withContext(dispatcher) {
         try {
             val prefs = context.getSharedPreferences(MANIFEST_CACHE_PREFS, Context.MODE_PRIVATE)
@@ -273,7 +293,9 @@ class AddonRepositoryImpl(
                                 // A placeholder carries no resources or catalogs, so it is not queried
                                 // for streams and contributes no catalog rows until a real manifest
                                 // arrives.
-                                (getCachedManifest(canonical) ?: when (val result = fetchAddon(url)) {
+                                // Kable Killers: a manifest that hangs (stale connection after the
+                                // stick slept) doesn't hold up the list: placeholder now, retried below.
+                                (getCachedManifest(canonical) ?: when (val result = withTimeoutOrNull(MANIFEST_FETCH_TIMEOUT_MS) { fetchAddon(url) }) {
                                     is NetworkResult.Success -> result.data
                                     else -> placeholderAddon(canonical, userNames, enabled)
                                 }).copy(enabled = enabled)
@@ -283,6 +305,27 @@ class AddonRepositoryImpl(
 
                     if (fresh != cached) {
                         emit(applyDisplayNames(fresh, userNames, enabledByUrl))
+                    }
+
+                    // Kable Killers: manifests that couldn't be fetched (Wi-Fi not back yet after the
+                    // stick woke up, a stale connection, the add-on briefly down) are tried again
+                    // instead of leaving the home screen without catalogs until the app is cleared.
+                    // A success updates the manifest cache, which restarts this flow with it.
+                    val missing = urls.filter { url ->
+                        val canonical = canonicalizeUrl(url)
+                        (enabledByUrl[canonical] ?: true) && getCachedManifest(canonical) == null
+                    }
+                    if (missing.isNotEmpty()) {
+                        for (wait in MANIFEST_RETRY_DELAYS_MS) {
+                            delay(wait)
+                            awaitInternet(15_000L)
+                            val anyFetched = coroutineScope {
+                                missing.map { url ->
+                                    async { withTimeoutOrNull(MANIFEST_FETCH_TIMEOUT_MS) { fetchAddon(url) } is NetworkResult.Success }
+                                }.awaitAll()
+                            }.any { it }
+                            if (anyFetched) break
+                        }
                     }
                 } else if (isCacheStale() && urls.isNotEmpty()) {
                     scheduleManifestRefresh(

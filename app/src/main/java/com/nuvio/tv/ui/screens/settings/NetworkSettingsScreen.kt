@@ -473,6 +473,7 @@ fun AdvancedSettingsContent(
                 modifier = Modifier.fillMaxWidth(),
                 title = stringResource(R.string.advanced_section_performance)
             ) {
+                LiteModeToggleRow()
                 SettingsToggleRow(
                     title = stringResource(R.string.advanced_fast_horizontal_navigation),
                     subtitle = stringResource(R.string.advanced_fast_horizontal_navigation_subtitle),
@@ -593,6 +594,26 @@ fun AdvancedSettingsContent(
                                 !uiState.playerStatsHudEnabled
                             )
                         )
+                    }
+                )
+            }
+        }
+
+        item(key = "private_dns") {
+            var dnsChoice by remember { mutableStateOf(com.nuvio.tv.livetv.data.ForkDns.choice) }
+            SettingsGroupCard(
+                modifier = Modifier.fillMaxWidth(),
+                title = stringResource(R.string.kk_private_dns_section)
+            ) {
+                SettingsActionRow(
+                    title = stringResource(R.string.kk_private_dns_title),
+                    subtitle = stringResource(R.string.kk_private_dns_sub),
+                    value = com.nuvio.tv.livetv.data.ForkDns.label(dnsChoice),
+                    onClick = {
+                        val all = com.nuvio.tv.livetv.data.DnsChoice.entries
+                        val next = all[(dnsChoice.ordinal + 1) % all.size]
+                        com.nuvio.tv.livetv.data.ForkDns.set(context, next)
+                        dnsChoice = next
                     }
                 )
             }
@@ -952,4 +973,29 @@ private fun StreamTestResultRow(
             color = if (speed != null && !isRunning) NuvioTheme.colors.TextPrimary else NuvioTheme.colors.TextTertiary
         )
     }
+}
+
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+internal interface LiteModeEntryPoint {
+    fun liteMode(): com.nuvio.tv.core.performance.LiteModeController
+}
+
+/** Lite mode: one switch that makes older Fire Sticks feel quicker. */
+@Composable
+private fun LiteModeToggleRow() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lite = remember {
+        dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, LiteModeEntryPoint::class.java).liteMode()
+    }
+    LaunchedEffect(Unit) { lite.refresh() }
+    val on by lite.enabled.collectAsState()
+    val scope = rememberCoroutineScope()
+    SettingsToggleRow(
+        title = "Lite mode",
+        subtitle = "For older Fire Sticks: turns off background trailers, moving backdrops and effects so menus feel quicker. Turn it off to put them back.",
+        checked = on,
+        onToggle = { scope.launch { lite.setEnabled(!on) } },
+    )
 }

@@ -34,18 +34,15 @@ enum class SportGlyph { FOOTBALL, COLLEGE_FOOTBALL, BASKETBALL, BASEBALL, HOCKEY
 fun SportsLeague.glyph(): SportGlyph = when (this) {
     SportsLeague.NFL -> SportGlyph.FOOTBALL
     SportsLeague.COLLEGE_FOOTBALL -> SportGlyph.COLLEGE_FOOTBALL
-    SportsLeague.NBA, SportsLeague.NCAA_MEN, SportsLeague.NCAA_WOMEN, SportsLeague.WNBA -> SportGlyph.BASKETBALL
-    SportsLeague.MLB -> SportGlyph.BASEBALL
-    SportsLeague.NHL -> SportGlyph.HOCKEY
-    SportsLeague.UFC, SportsLeague.COMBAT -> SportGlyph.MMA
-    SportsLeague.ATP, SportsLeague.WTA -> SportGlyph.TENNIS
+    SportsLeague.NBA, SportsLeague.COLLEGE_BASKETBALL, SportsLeague.WNBA -> SportGlyph.BASKETBALL
+    SportsLeague.MLB, SportsLeague.COLLEGE_BASEBALL -> SportGlyph.BASEBALL
+    SportsLeague.NHL, SportsLeague.COLLEGE_HOCKEY -> SportGlyph.HOCKEY
+    SportsLeague.UFC, SportsLeague.WWE -> SportGlyph.MMA
+    SportsLeague.TENNIS -> SportGlyph.TENNIS
     SportsLeague.PGA, SportsLeague.LPGA -> SportGlyph.GOLF
-    SportsLeague.FORMULA_1, SportsLeague.NASCAR, SportsLeague.INDYCAR, SportsLeague.MOTORSPORT -> SportGlyph.RACING
-    SportsLeague.RUGBY, SportsLeague.AFL -> SportGlyph.FOOTBALL
-    SportsLeague.CRICKET, SportsLeague.BILLIARDS -> SportGlyph.BASEBALL
-    SportsLeague.SOCCER -> SportGlyph.SOCCER
-    SportsLeague.DARTS -> SportGlyph.TARGET
-    SportsLeague.OTHER -> SportGlyph.OTHER
+    SportsLeague.FORMULA_1, SportsLeague.NASCAR, SportsLeague.INDYCAR -> SportGlyph.RACING
+    SportsLeague.MLS -> SportGlyph.SOCCER
+    SportsLeague.COLLEGE_VOLLEYBALL -> SportGlyph.OTHER
 }
 
 @Composable
@@ -82,30 +79,6 @@ fun SportIcon(glyph: SportGlyph, modifier: Modifier = Modifier, size: Dp = 26.dp
             SportGlyph.SOCCER, SportGlyph.TARGET, SportGlyph.OTHER -> {
                 drawCircle(color, radius = this.size.minDimension * 0.42f, style = stroke)
                 drawCircle(color, radius = this.size.minDimension * 0.19f, style = stroke)
-            }
-        }
-    }
-}
-
-/** Header badge: the sports grouped as overlapping electric-blue medallions. */
-@Composable
-fun SportsHeaderBadge(modifier: Modifier = Modifier, accent: Color, background: Color) {
-    val glyphs = listOf(
-        SportGlyph.FOOTBALL, SportGlyph.BASKETBALL, SportGlyph.BASEBALL,
-        SportGlyph.HOCKEY, SportGlyph.MMA, SportGlyph.COLLEGE_FOOTBALL
-    )
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        glyphs.forEachIndexed { index, glyph ->
-            Box(
-                modifier = Modifier
-                    .offset(x = (-10 * index).dp)
-                    .size(44.dp)
-                    .background(background, CircleShape)
-                    .border(2.dp, accent, CircleShape)
-                    .padding(8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                SportIcon(glyph, size = 28.dp, color = if (index % 2 == 0) Color.White else accent)
             }
         }
     }

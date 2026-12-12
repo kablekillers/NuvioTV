@@ -12,7 +12,9 @@ internal data class LocalHomeCatalogSettingsState(
     val orderKeys: List<String> = emptyList(),
     val disabledKeys: Set<String> = emptySet(),
     val customTitles: Map<String, String> = emptyMap(),
-    val hideUnreleasedContent: Boolean = false
+    val hideUnreleasedContent: Boolean = false,
+    /** Search rows (kk_search_rows), null when this device has never received them. */
+    val searchRows: List<SyncSearchRow>? = null
 )
 
 private data class HomeCatalogSyncEntry(
@@ -129,7 +131,8 @@ internal fun buildHomeCatalogSyncPayload(
 
     return SyncHomeCatalogPayload(
         hideUnreleasedContent = localState.hideUnreleasedContent,
-        items = items
+        items = items,
+        searchRows = localState.searchRows
     )
 }
 

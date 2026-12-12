@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,10 +81,51 @@ internal fun PlaybackStreamSelectionSection(
         settings.streamAutoPlaySource
     }
 
+    SettingsToggleRow(
+        title = "Auto-play best tested link",
+        subtitle = "Tests the links first and plays the fastest working 1080p one, like a streaming app. Off: you pick from the list.",
+        checked = settings.streamAutoPlayMode == StreamAutoPlayMode.BEST_TESTED,
+        onToggle = {
+            onUpdate {
+                setStreamAutoPlayMode(
+                    if (settings.streamAutoPlayMode == StreamAutoPlayMode.BEST_TESTED) StreamAutoPlayMode.MANUAL
+                    else StreamAutoPlayMode.BEST_TESTED
+                )
+            }
+        }
+    )
+
+    // Max auto-play quality (per device): Auto starts 1080p instead of 4K on low-end sticks.
+    val maxQuality by com.nuvio.tv.core.player.AutoPlayQuality.choice.collectAsState()
+    SettingsActionRow(
+        title = "Max auto-play quality",
+        subtitle = if (maxQuality == com.nuvio.tv.core.player.AutoPlayQuality.Choice.AUTO) {
+            if (com.nuvio.tv.core.player.AutoPlayQuality.isWeakDevice()) "Auto: this device plays 1080p smoother than 4K, so 4K links aren't auto-played."
+            else "Auto: this device can handle 4K. On Fire Sticks and Onn sticks 1080p is picked."
+        } else "This device only. 4K links always stay in the list to pick by hand.",
+        value = when (maxQuality) {
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.AUTO -> "Auto"
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.P1080 -> "1080p"
+            com.nuvio.tv.core.player.AutoPlayQuality.Choice.P2160 -> "4K"
+        },
+        onClick = {
+            val all = com.nuvio.tv.core.player.AutoPlayQuality.Choice.values()
+            com.nuvio.tv.core.player.AutoPlayQuality.set(all[(maxQuality.ordinal + 1) % all.size])
+        }
+    )
+
+    SettingsToggleRow(
+        title = "Merge all sources",
+        subtitle = "Movies and episodes: one list with every add-on's and plugin's links, duplicates removed, cached and sharpest first.",
+        checked = settings.mergeAllSources,
+        onToggle = { onUpdate { setMergeAllSources(!settings.mergeAllSources) } }
+    )
+
     SettingsActionRow(
         title = stringResource(R.string.autoplay_stream_selection),
         subtitle = null,
         value = when (settings.streamAutoPlayMode) {
+            StreamAutoPlayMode.BEST_TESTED -> "Best tested link"
             StreamAutoPlayMode.MANUAL -> stringResource(R.string.autoplay_mode_manual)
             StreamAutoPlayMode.FIRST_STREAM -> stringResource(R.string.autoplay_mode_first)
             StreamAutoPlayMode.REGEX_MATCH -> stringResource(R.string.autoplay_mode_regex)
@@ -438,6 +480,11 @@ private fun StreamAutoPlayModeDialog(
     onDismiss: () -> Unit
 ) {
     val options = listOf(
+        SettingsPickerOption(
+            StreamAutoPlayMode.BEST_TESTED,
+            "Best tested link",
+            "Tests the links first and plays the fastest working 1080p one. Never plays an untested link: if none pass, you pick from the list."
+        ),
         SettingsPickerOption(StreamAutoPlayMode.MANUAL, stringResource(R.string.autoplay_mode_manual), stringResource(R.string.autoplay_mode_manual_desc)),
         SettingsPickerOption(StreamAutoPlayMode.FIRST_STREAM, stringResource(R.string.autoplay_mode_first), stringResource(R.string.autoplay_mode_first_desc)),
         SettingsPickerOption(StreamAutoPlayMode.REGEX_MATCH, stringResource(R.string.autoplay_mode_regex), stringResource(R.string.autoplay_mode_regex_desc))

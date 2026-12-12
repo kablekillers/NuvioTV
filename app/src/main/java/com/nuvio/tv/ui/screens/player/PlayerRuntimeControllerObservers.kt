@@ -405,6 +405,9 @@ internal fun PlayerRuntimeController.observeSubtitleSettings() {
             nextEpisodeThresholdPercentSetting = settings.nextEpisodeThresholdPercent
             nextEpisodeThresholdMinutesBeforeEndSetting = settings.nextEpisodeThresholdMinutesBeforeEnd
             stillWatchingEnabledSetting = settings.stillWatchingEnabled
+            resumeRewindSecondsSetting = settings.resumeRewindSeconds
+            subtitlesWhenMutedSetting = settings.subtitlesWhenMuted
+            startMuteSubtitleWatch()
             stillWatchingEpisodeThresholdSetting = settings.stillWatchingEpisodeThreshold
 
             // VOD cache config is gated by the "Custom Playback Buffers" master.
@@ -685,11 +688,11 @@ internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Playe
         return
     }
     val duration = player.duration
-    val target = when {
+    val target = rewindSavedStart(when {
         duration > 0L -> saved.resolveResumePosition(duration)
         saved.position > 0L -> saved.position
         else -> 0L
-    }
+    })
 
     if (target > 0L) {
         player.seekTo(target)
@@ -700,16 +703,20 @@ internal fun PlayerRuntimeController.tryApplyPendingResumeProgress(player: Playe
 
 internal fun PlayerRuntimeController.resolvePendingInitialResumePosition(): Long {
     val saved = pendingResumeProgress ?: return 0L
-    val target = when {
+    val target = rewindSavedStart(when {
         saved.duration > 0L -> saved.resolveResumePosition(saved.duration)
         saved.position > 0L -> saved.position
         else -> 0L
-    }
+    })
     if (target <= 0L && saved.progressPercent == null) {
         clearPendingInitialResumePosition()
     }
     return target.coerceAtLeast(0L)
 }
+
+/** Nuvio KE port: a start from saved progress goes back by "Rewind on resume". */
+internal fun PlayerRuntimeController.rewindSavedStart(positionMs: Long): Long =
+    ResumeRewind.rewound(positionMs, resumeRewindSecondsSetting)
 
 internal fun PlayerRuntimeController.clearPendingInitialResumePosition() {
     pendingResumeProgress = null

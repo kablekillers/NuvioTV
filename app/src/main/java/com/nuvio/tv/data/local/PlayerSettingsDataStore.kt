@@ -261,21 +261,27 @@ data class PlayerSettings(
     val frameRateMatchingMode: FrameRateMatchingMode = FrameRateMatchingMode.OFF,
     val resolutionMatchingEnabled: Boolean = false,
     // Stream selection settings
-    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.MANUAL,
+    val streamAutoPlayMode: StreamAutoPlayMode = StreamAutoPlayMode.BEST_TESTED,
+    /** Movie/episode link list: one "All sources" list from every add-on and plugin (off by default). */
+    val mergeAllSources: Boolean = false,
     val streamAutoPlaySource: StreamAutoPlaySource = StreamAutoPlaySource.ALL_SOURCES,
     val streamAutoPlaySelectedAddons: Set<String> = emptySet(),
     val streamAutoPlaySelectedPlugins: Set<String> = emptySet(),
     val streamAutoPlayRegex: String = "",
     val postPlayRecommendationsEnabled: Boolean = true,
     val postPlayMovieThresholdPercent: Int = DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
-    val streamAutoPlayNextEpisodeEnabled: Boolean = false,
+    val streamAutoPlayNextEpisodeEnabled: Boolean = true,
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayPreferBingeGroupForNextEpisode: Boolean = true,
     val streamAutoPlayReuseBingeGroup: Boolean = false,
     val streamAutoPlayTimeoutSeconds: Int = 10,
-    val preloadNextEpisodeSources: Boolean = false,
+    val preloadNextEpisodeSources: Boolean = true,
     val stillWatchingEnabled: Boolean = false,
     val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
+    /** Nuvio KE port: seconds to go back when resuming saved progress or after a long pause (0 = off). */
+    val resumeRewindSeconds: Int = DEFAULT_RESUME_REWIND_SECONDS,
+    /** Turn subtitles on while the volume is at zero or muted (like Kable Killers Mobile). */
+    val subtitlesWhenMuted: Boolean = true,
     val nextEpisodeThresholdMode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
     val nextEpisodeThresholdPercent: Float = 99f,
     val nextEpisodeThresholdMinutesBeforeEnd: Float = 2f,
@@ -324,6 +330,8 @@ data class PlayerSettings(
 
     companion object {
         const val DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD = 3
+        const val DEFAULT_RESUME_REWIND_SECONDS = 5
+        const val MAX_RESUME_REWIND_SECONDS = 30
         const val MIN_STILL_WATCHING_EPISODE_THRESHOLD = 2
         const val MAX_STILL_WATCHING_EPISODE_THRESHOLD = 6
         const val DEFAULT_POST_PLAY_MOVIE_THRESHOLD_PERCENT = 96
@@ -368,7 +376,9 @@ data class PlayerSettings(
 }
 
 enum class StreamAutoPlayMode {
-    MANUAL, FIRST_STREAM, REGEX_MATCH
+    MANUAL, FIRST_STREAM, REGEX_MATCH,
+    /** Only a link that passed the background test (or is cached on debrid), 1080p first. */
+    BEST_TESTED
 }
 
 enum class StreamAutoPlaySource {
@@ -529,6 +539,12 @@ class PlayerSettingsDataStore @Inject constructor(
     private val frameRateMatchingModeKey = stringPreferencesKey("frame_rate_matching_mode")
     private val resolutionMatchingEnabledKey = booleanPreferencesKey("resolution_matching_enabled")
     private val streamAutoPlayModeKey = stringPreferencesKey("stream_auto_play_mode")
+    /**
+     * Set once the viewer picks an auto-play mode in this version or later. Until then "Best tested
+     * link" is on, even if an older version, another device or profile sync saved Manual.
+     */
+    private val streamAutoPlayModeChosenKey = booleanPreferencesKey("stream_auto_play_mode_chosen_v2")
+    private val mergeAllSourcesKey = booleanPreferencesKey("merge_all_sources")
     private val streamAutoPlaySourceKey = stringPreferencesKey("stream_auto_play_source")
     private val streamAutoPlaySelectedAddonsKey = stringSetPreferencesKey("stream_auto_play_selected_addons")
     private val streamAutoPlaySelectedPluginsKey = stringSetPreferencesKey("stream_auto_play_selected_plugins")
@@ -541,8 +557,12 @@ class PlayerSettingsDataStore @Inject constructor(
     private val streamAutoPlayReuseBingeGroupKey = booleanPreferencesKey("stream_auto_play_reuse_binge_group")
     private val streamAutoPlayTimeoutSecondsKey = intPreferencesKey("stream_auto_play_timeout_seconds")
     private val preloadNextEpisodeSourcesKey = booleanPreferencesKey("preload_next_episode_sources")
-    private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled")
+    // Kable Killers: new key so the "Are you still watching?" prompt starts off for everyone
+    // (it paused binge-watching); it can still be turned back on in Settings.
+    private val stillWatchingEnabledKey = booleanPreferencesKey("still_watching_enabled_v2")
     private val stillWatchingEpisodeThresholdKey = intPreferencesKey("still_watching_episode_threshold")
+    private val resumeRewindSecondsKey = intPreferencesKey("resume_rewind_seconds")
+    private val subtitlesWhenMutedKey = booleanPreferencesKey("subtitles_when_muted")
     private val nextEpisodeThresholdModeKey = stringPreferencesKey("next_episode_threshold_mode")
     private val nextEpisodeThresholdPercentLegacyKey = intPreferencesKey("next_episode_threshold_percent")
     private val nextEpisodeThresholdMinutesBeforeEndLegacyKey = intPreferencesKey("next_episode_threshold_minutes_before_end")
@@ -914,9 +934,11 @@ class PlayerSettingsDataStore @Inject constructor(
                     runCatching { FrameRateMatchingMode.valueOf(it) }.getOrNull()
                 } ?: if (prefs[frameRateMatchingKey] == true) FrameRateMatchingMode.START_STOP else FrameRateMatchingMode.OFF,
                 resolutionMatchingEnabled = prefs[resolutionMatchingEnabledKey] ?: false,
-                streamAutoPlayMode = prefs[streamAutoPlayModeKey]?.let {
-                    runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.MANUAL)
-                } ?: StreamAutoPlayMode.MANUAL,
+                streamAutoPlayMode = if (prefs[streamAutoPlayModeChosenKey] != true) StreamAutoPlayMode.BEST_TESTED
+                else prefs[streamAutoPlayModeKey]?.let {
+                    runCatching { StreamAutoPlayMode.valueOf(it) }.getOrDefault(StreamAutoPlayMode.BEST_TESTED)
+                } ?: StreamAutoPlayMode.BEST_TESTED,
+                mergeAllSources = prefs[mergeAllSourcesKey] ?: false,
                 streamAutoPlaySource = prefs[streamAutoPlaySourceKey]?.let {
                     runCatching { StreamAutoPlaySource.valueOf(it) }.getOrDefault(StreamAutoPlaySource.ALL_SOURCES)
                 } ?: StreamAutoPlaySource.ALL_SOURCES,
@@ -929,7 +951,8 @@ class PlayerSettingsDataStore @Inject constructor(
                     PlayerSettings.MIN_POST_PLAY_MOVIE_THRESHOLD_PERCENT,
                     PlayerSettings.MAX_POST_PLAY_MOVIE_THRESHOLD_PERCENT
                 ),
-                streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: false,
+                // Kable Killers: the next episode just plays unless someone turned this off.
+                streamAutoPlayNextEpisodeEnabled = prefs[streamAutoPlayNextEpisodeEnabledKey] ?: true,
                 streamAutoPlayNextEpisodeFallbackEnabled = prefs[streamAutoPlayNextEpisodeFallbackEnabledKey] ?: true,
                 streamAutoPlayPreferBingeGroupForNextEpisode =
                     prefs[streamAutoPlayPreferBingeGroupForNextEpisodeKey] ?: true,
@@ -938,7 +961,10 @@ class PlayerSettingsDataStore @Inject constructor(
                 streamAutoPlayTimeoutSeconds = PlayerSettings.applyLegacyTimeoutSentinelMigration(
                     prefs[streamAutoPlayTimeoutSecondsKey]
                 ),
-                preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: false,
+                preloadNextEpisodeSources = prefs[preloadNextEpisodeSourcesKey] ?: true,
+                resumeRewindSeconds = (prefs[resumeRewindSecondsKey] ?: PlayerSettings.DEFAULT_RESUME_REWIND_SECONDS)
+                    .coerceIn(0, PlayerSettings.MAX_RESUME_REWIND_SECONDS),
+                subtitlesWhenMuted = prefs[subtitlesWhenMutedKey] ?: true,
                 stillWatchingEnabled = prefs[stillWatchingEnabledKey] ?: false,
                 stillWatchingEpisodeThreshold = prefs[stillWatchingEpisodeThresholdKey]
                     ?.coerceIn(
@@ -963,7 +989,7 @@ class PlayerSettingsDataStore @Inject constructor(
                     min = 0f,
                     max = 3.5f
                 ),
-                streamReuseLastLinkEnabled = prefs[streamReuseLastLinkEnabledKey] ?: false,
+                streamReuseLastLinkEnabled = prefs[streamReuseLastLinkEnabledKey] ?: true,
                 streamReuseLastLinkCacheHours = (prefs[streamReuseLastLinkCacheHoursKey] ?: 24).coerceIn(1, 168),
                 externalPlayerForwardSubtitles = prefs[externalPlayerForwardSubtitlesKey] ?: false,
                 externalPlayerSendSkipSegments = prefs[externalPlayerSendSkipSegmentsKey] ?: false,
@@ -1266,6 +1292,13 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStreamAutoPlayMode(mode: StreamAutoPlayMode) {
         store().edit { prefs ->
             prefs[streamAutoPlayModeKey] = mode.name
+            prefs[streamAutoPlayModeChosenKey] = true
+        }
+    }
+
+    suspend fun setMergeAllSources(enabled: Boolean) {
+        store().edit { prefs ->
+            prefs[mergeAllSourcesKey] = enabled
         }
     }
 
@@ -1347,6 +1380,16 @@ class PlayerSettingsDataStore @Inject constructor(
     suspend fun setStillWatchingEnabled(enabled: Boolean) {
         store().edit { prefs ->
             prefs[stillWatchingEnabledKey] = enabled
+        }
+    }
+
+    suspend fun setSubtitlesWhenMuted(enabled: Boolean) {
+        store().edit { prefs -> prefs[subtitlesWhenMutedKey] = enabled }
+    }
+
+    suspend fun setResumeRewindSeconds(seconds: Int) {
+        store().edit { prefs ->
+            prefs[resumeRewindSecondsKey] = seconds.coerceIn(0, PlayerSettings.MAX_RESUME_REWIND_SECONDS)
         }
     }
 

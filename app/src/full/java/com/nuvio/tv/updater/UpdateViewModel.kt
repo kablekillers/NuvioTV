@@ -63,6 +63,26 @@ class UpdateViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The app coming back to the screen. TVs keep the app running for days, so the start-up check
+     * alone can miss a release: check again when it's been a few hours since the last one.
+     */
+    fun onAppResumed() {
+        val state = _uiState.value
+        if (!state.updateBannerEnabled || BuildConfig.IS_DEBUG_BUILD) return
+        if (state.isChecking || state.isDownloading || state.isUpdateAvailable) return
+        viewModelScope.launch {
+            val last = updatePreferences.lastCheckAtMs.first()
+            if (System.currentTimeMillis() - last >= RECHECK_AFTER_MS) {
+                checkForUpdates(force = false, showNoUpdateFeedback = false)
+            }
+        }
+    }
+
+    private companion object {
+        const val RECHECK_AFTER_MS = 3L * 60 * 60 * 1000
+    }
+
     fun checkForUpdates(force: Boolean, showNoUpdateFeedback: Boolean) {
         if (!force && !_uiState.value.updateBannerEnabled) return
 

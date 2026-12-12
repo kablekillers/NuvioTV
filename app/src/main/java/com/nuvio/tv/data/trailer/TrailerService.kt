@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
@@ -29,7 +30,10 @@ class TrailerService(
     private val inAppYouTubeExtractor: InAppYouTubeExtractor,
     private val tmdbSettingsDataStore: TmdbSettingsDataStore,
     private val tmdbService: TmdbService,
-    private val clock: Clock
+    private val clock: Clock = Clock.systemUTC(),
+    private val appContext: android.content.Context? = null,
+    /** Nuvio KE port: IMDb's own trailer, tried before YouTube (which keeps blocking extraction). */
+    private val imdbTrailerResolver: ImdbTrailerResolver? = null
 ) {
     @Inject
     constructor(
@@ -37,15 +41,36 @@ class TrailerService(
         tmdbApi: TmdbApi,
         inAppYouTubeExtractor: InAppYouTubeExtractor,
         tmdbSettingsDataStore: TmdbSettingsDataStore,
-        tmdbService: TmdbService
+        tmdbService: TmdbService,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+        imdbTrailerResolver: ImdbTrailerResolver
     ) : this(
         trailerApi = trailerApi,
         tmdbApi = tmdbApi,
         inAppYouTubeExtractor = inAppYouTubeExtractor,
         tmdbSettingsDataStore = tmdbSettingsDataStore,
         tmdbService = tmdbService,
-        clock = Clock.systemUTC()
+        clock = Clock.systemUTC(),
+        appContext = context.applicationContext,
+        imdbTrailerResolver = imdbTrailerResolver
     )
+
+    /**
+     * Trailers through the app's YouTube engine (the one Music and the YouTube tab use). YouTube
+     * now blocks the plain web extraction on many TVs ("Trailer couldn't load"), so this is tried
+     * before the old backend resolver. Returns a local DASH address the trailer player can play.
+     */
+    private fun engineSource(youtubeKey: String?): TrailerPlaybackSource? {
+        val context = appContext ?: return null
+        if (youtubeKey.isNullOrBlank()) return null
+        return runCatching {
+            // Skipped while Music is using the engine (see MusicStreamResolver.resolveTrailer).
+            val stream = com.nuvio.tv.music.MusicStreamResolver.resolveTrailer(context, youtubeKey)
+                ?: return@runCatching null
+            com.nuvio.tv.music.MusicStreamResolver.rememberHeaders(stream.url, stream.headers)
+            TrailerPlaybackSource(videoUrl = stream.url)
+        }.onFailure { Log.w(TAG, "Engine trailer failed: ${it.message}") }.getOrNull()
+    }
 
     // Cache: "title|year|tmdbId|type" -> trailer playback source (NEGATIVE_CACHE sentinel for misses)
     private val cache = ConcurrentHashMap<String, TrailerPlaybackSource>()
@@ -90,18 +115,32 @@ class TrailerService(
         try {
             Log.d(TAG, "Searching trailer: title=$title, year=$year, tmdbId=$tmdbId, type=$type")
 
-            // TMDB-first path. Gated on `useTrailers` above so the
-            // user's toggle in TMDB enrichment settings is honored.
-            val tmdbSource = getTrailerPlaybackSourceFromTmdbId(
-                tmdbId = tmdbId,
-                type = type,
-                title = title,
-                year = year,
-                languageOverride = tmdbLanguage
-            )
-            if (tmdbSource != null) {
-                cache[cacheKey] = tmdbSource
-                return@withContext tmdbSource
+            // Nuvio KE port: IMDb plays the trailer IMDb features on the title page as a plain mp4
+            // (720p-1080p), so it works when YouTube blocks the TV. Kable Killers: IMDb (a WebView, up
+            // to 45 s on a slow stick) and the TMDB/YouTube lookup now run side by side and the first
+            // trailer found wins. One after the other, new titles took over 20 s on Fire/Onn sticks
+            // and the poster preview gave up before either answered.
+            val imdbPath: suspend () -> TrailerPlaybackSource? = path@{
+                val resolver = imdbTrailerResolver ?: return@path null
+                val imdbId = tmdbId?.toIntOrNull()?.let { id ->
+                    runCatching { tmdbService.tmdbToImdb(id, if (type == "series" || type == "tv") "tv" else "movie") }
+                        .getOrNull()
+                } ?: return@path null
+                resolver.resolve(imdbId).also { if (it == null) Log.d(TAG, "No IMDb trailer for $imdbId") }
+            }
+            val tmdbPath: suspend () -> TrailerPlaybackSource? = {
+                getTrailerPlaybackSourceFromTmdbId(
+                    tmdbId = tmdbId,
+                    type = type,
+                    title = title,
+                    year = year,
+                    languageOverride = tmdbLanguage
+                )
+            }
+            val found = firstFound(imdbPath, tmdbPath)
+            if (found != null) {
+                cache[cacheKey] = found
+                return@withContext found
             }
             Log.w(TAG, "TMDB path exhausted; no YouTube trailer key resolved for backend /trailer fallback")
             // Only cache negative result if tmdbId was available — if null, enrichment
@@ -121,6 +160,45 @@ class TrailerService(
             Log.e(TAG, "Error fetching trailer for $title: ${e.message}", e)
             null
         }
+    }
+
+    /**
+     * Runs both lookups at once; the first non-null result wins and the other is cancelled.
+     * A lookup's own cancellation (the caller moved on) still surfaces as a
+     * CancellationException rather than "no trailer", so it isn't cached as a miss.
+     */
+    private suspend fun firstFound(
+        a: suspend () -> TrailerPlaybackSource?,
+        b: suspend () -> TrailerPlaybackSource?
+    ): TrailerPlaybackSource? = kotlinx.coroutines.coroutineScope {
+        val results = kotlinx.coroutines.channels.Channel<Result<TrailerPlaybackSource?>>(2)
+        val jobs = listOf(a, b).map { lookup ->
+            launch {
+                val r = try {
+                    Result.success(lookup())
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    Result.success(null)
+                } catch (e: Throwable) {
+                    Result.failure(e)
+                }
+                results.trySend(r)
+            }
+        }
+        var winner: TrailerPlaybackSource? = null
+        var cancelled: kotlinx.coroutines.CancellationException? = null
+        repeat(jobs.size) {
+            if (winner != null || cancelled != null) return@repeat
+            val r = results.receive()
+            val error = r.exceptionOrNull()
+            when {
+                error is kotlinx.coroutines.CancellationException -> cancelled = error
+                error != null -> Log.w(TAG, "Trailer lookup failed: ${error.message}")
+                else -> winner = r.getOrNull()
+            }
+        }
+        jobs.forEach { it.cancel() }
+        cancelled?.let { throw it }
+        winner
     }
 
     /**
@@ -256,6 +334,11 @@ class TrailerService(
                         "(audioPresent=${!localSource.audioUrl.isNullOrBlank()})"
                 )
                 return@withContext localSource
+            }
+
+            engineSource(youtubeKey)?.let { engine ->
+                Log.d(TAG, "Using YouTube engine source for ${summarizeUrl(youtubeUrl)}")
+                return@withContext engine
             }
 
             // Fallback to remote trailer resolver if in-app extraction fails.

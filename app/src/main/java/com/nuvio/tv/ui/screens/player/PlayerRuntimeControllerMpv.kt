@@ -461,7 +461,7 @@ internal fun PlayerRuntimeController.applyPendingMpvSeekIfNeeded(
 
     val target = when {
         savedResume != null && durationMs > 0L -> {
-            savedResume.resolveResumePosition(durationMs).coerceAtLeast(0L)
+            rewindSavedStart(savedResume.resolveResumePosition(durationMs)).coerceAtLeast(0L)
         }
         savedResume != null -> {
             val requiresDurationForPercentResume = savedResume.progressPercent != null &&
@@ -469,7 +469,7 @@ internal fun PlayerRuntimeController.applyPendingMpvSeekIfNeeded(
             if (requiresDurationForPercentResume) {
                 return
             }
-            savedResume.position.coerceAtLeast(0L)
+            rewindSavedStart(savedResume.position).coerceAtLeast(0L)
         }
         else -> queuedPosition.coerceAtLeast(0L)
     }

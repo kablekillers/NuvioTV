@@ -6,7 +6,7 @@ import com.nuvio.tv.ui.theme.NuvioTheme
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,7 +133,8 @@ fun AboutSettingsContent(
                             )
 
                             Text(
-                                text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
+                                text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME) +
+                                    BuildConfig.TEST_BUILD_ID.takeIf { it.isNotBlank() }?.let { " · test $it" }.orEmpty(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NuvioTheme.colors.TextSecondary,
                                 textAlign = TextAlign.Center
@@ -175,6 +177,34 @@ fun AboutSettingsContent(
                             }
 
                             SettingsActionRow(
+                                title = "Crash report",
+                                subtitle = "What happened the last time the app crashed, froze or was closed. Send a photo of it to support.",
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { com.nuvio.tv.livetv.crash.CrashCatcher.openLastReport(context) }
+                            )
+
+                            KkSendReportRow()
+
+                            // Which build this is (test builds carry the commit), to tell test APKs apart.
+                            SettingsActionRow(
+                                title = "Build",
+                                subtitle = "${com.nuvio.tv.BuildConfig.VERSION_NAME} (${com.nuvio.tv.BuildConfig.VERSION_CODE}) · ${com.nuvio.tv.BuildConfig.BUILD_TYPE} · KE features ${KK_KE_BUILD_TAG} · TMDB key: ${if (com.nuvio.tv.BuildConfig.TMDB_API_KEY.isNotBlank()) "yes" else "MISSING"}",
+                                onClick = {}
+                            )
+                            SettingsActionRow(
+                                title = "Test: trailer preview (${if (com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.value) "on" else "off"})",
+                                subtitle = com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.lastEvent,
+                                onClick = {}
+                            )
+                            SettingsActionRow(
+                                title = "Test: Picked for you",
+                                subtitle = "${com.nuvio.tv.core.scout.ScoutPicksRepository.lastStatus} · row has ${com.nuvio.tv.core.scout.ScoutHomeRow.instance?.picks?.value?.size ?: -1} to show",
+                                onClick = {}
+                            )
+
+                            PhoneBackupRows()
+
+                            SettingsActionRow(
                                 title = stringResource(R.string.about_licenses_attributions),
                                 subtitle = stringResource(R.string.about_licenses_attributions_subtitle),
                                 trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -188,3 +218,54 @@ fun AboutSettingsContent(
         }
     }
 }
+
+/** Nuvio KE port (report codes): send a report to Kable Killers and show the code to read out. */
+@Composable
+private fun KkSendReportRow(viewModel: com.nuvio.tv.core.report.KkReportViewModel = androidx.hilt.navigation.compose.hiltViewModel()) {
+    val state by viewModel.state.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    SettingsActionRow(
+        title = "Send a report to Kable Killers",
+        subtitle = "Sends what support needs (device, app, last crash, recent log, with passwords and links' keys removed) and gives you a code to read out.",
+        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        onClick = {
+            open = true
+            viewModel.send()
+        }
+    )
+    if (open) {
+        com.nuvio.tv.ui.components.NuvioDialog(
+            onDismiss = {
+                open = false
+                viewModel.reset()
+            },
+            title = "Report",
+            subtitle = null
+        ) {
+            when (val current = state) {
+                com.nuvio.tv.core.report.KkReportViewModel.State.Idle,
+                com.nuvio.tv.core.report.KkReportViewModel.State.Sending ->
+                    androidx.tv.material3.Text("Sending…", color = androidx.compose.ui.graphics.Color.White)
+                is com.nuvio.tv.core.report.KkReportViewModel.State.Sent -> {
+                    androidx.tv.material3.Text(
+                        "Sent. Give Kable Killers this code:",
+                        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+                    )
+                    androidx.tv.material3.Text(
+                        current.code,
+                        color = androidx.compose.ui.graphics.Color(0xFFD4AF37),
+                        fontSize = androidx.compose.ui.unit.TextUnit(44f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    )
+                }
+                is com.nuvio.tv.core.report.KkReportViewModel.State.Failed -> {
+                    androidx.tv.material3.Text(current.message, color = androidx.compose.ui.graphics.Color.White)
+                    SettingsActionRow(title = "Try again", subtitle = null, onClick = { viewModel.send() })
+                }
+            }
+        }
+    }
+}
+
+/** Bumped with each KE-features test build. */
+private const val KK_KE_BUILD_TAG = "test 6"

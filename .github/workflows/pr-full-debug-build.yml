@@ -10,6 +10,8 @@ on:
       - watch-party-integration-stage
       - tv-dev/1.1.11-features
       - tv-dev/1.1.13-whatsnew
+      - feature/tv-sports-multiview-cnc
+      - kk-backup-qr
   workflow_dispatch:
 
 permissions:
@@ -52,6 +54,21 @@ jobs:
             touch local.dev.properties
           fi
 
+      - name: Add TMDB key
+        # Picked for you, trailer previews and rating limits look titles up on TMDB. Add a free
+        # TMDB API key (themoviedb.org > Settings > API) as the repo secret TMDB_API_KEY.
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -n "$TMDB_API_KEY" ]; then
+            for file in local.properties local.dev.properties; do
+              printf '\nTMDB_API_KEY=%s\n' "$TMDB_API_KEY" >> "$file"
+            done
+            echo "TMDB key added."
+          else
+            echo "::warning::No TMDB_API_KEY secret: Picked for you, trailer previews and rating limits won't find anything in this build."
+          fi
+
       - name: Configure public Nuvio Cloud client
         run: |
           for file in local.properties local.dev.properties; do
@@ -59,14 +76,24 @@ jobs:
           done
 
       - name: Prepare test signing
+        # KK_TEST_KEYSTORE_B64 (a test-only key, never the customer release key) keeps the same
+        # signature on every test build, so a new test APK installs over the last one and keeps
+        # the TV's settings. Without the secret, a throwaway key is made for this run.
+        env:
+          KK_TEST_KEYSTORE_B64: ${{ secrets.KK_TEST_KEYSTORE_B64 }}
         run: |
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/ci-debug.jks" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Kable Killers Test,O=Android,C=US" \
-            -keyalg RSA -keysize 2048 -validity 10000
+          if [ -n "$KK_TEST_KEYSTORE_B64" ]; then
+            echo "$KK_TEST_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/ci-debug.jks"
+            echo "Using the fixed Kable Killers test key"
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/ci-debug.jks" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -dname "CN=Kable Killers Test,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+          fi
           {
             echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/ci-debug.jks"
             echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
@@ -75,7 +102,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Verify cache and image refresh safety
-        run: bash ./gradlew :app:testFullDebugUnitTest --tests com.nuvio.tv.ManagedProbeFilesTest --tests com.nuvio.tv.HttpCacheCleanupTest --tests com.nuvio.tv.core.image.ImageRevalidationSchedulerTest --tests com.nuvio.tv.core.image.StaleRevalidationTest --stacktrace --no-daemon
+        run: bash ./gradlew :app:testFullDebugUnitTest --tests com.nuvio.tv.ManagedProbeFilesTest --tests com.nuvio.tv.HttpCacheCleanupTest --tests com.nuvio.tv.core.image.ImageRevalidationSchedulerTest --tests com.nuvio.tv.core.image.StaleRevalidationTest --tests com.nuvio.tv.livetv.KkGuideIdsTest --tests com.nuvio.tv.livetv.KkIptvOrgTest --tests 'com.nuvio.tv.ui.screens.sports.SportsAddonCatalogsTest' --tests 'com.nuvio.tv.core.player.BestLinkPickerTest' --tests 'com.nuvio.tv.ui.screens.stream.StreamSourceMergerTest' --tests 'com.nuvio.tv.data.local.BestTestedSettingsTest' --tests 'com.nuvio.tv.ui.screens.home.HomeEnrichmentRepositoryBoundaryTest' --tests 'com.nuvio.tv.core.search.SearchRowSettingsTest' --tests 'com.nuvio.tv.core.sync.HomeCatalogSettingsSyncServiceTest' --tests 'com.nuvio.tv.core.sync.HomeCatalogSyncSupportTest' --stacktrace --no-daemon
 
       - name: Build test APK
         run: bash ./gradlew :app:assembleFullDebug --stacktrace --no-daemon

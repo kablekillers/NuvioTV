@@ -10,7 +10,7 @@ import com.nuvio.tv.ui.theme.NuvioMotion
 
 import android.view.KeyEvent
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
