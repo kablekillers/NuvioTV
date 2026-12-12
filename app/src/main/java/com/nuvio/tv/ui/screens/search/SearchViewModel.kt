@@ -1205,7 +1205,7 @@ class SearchViewModel @Inject constructor(
             addon.catalogs
                 .filter { catalog -> catalog.isSearchable() }
                 .map { catalog -> addon to catalog }
-        }.distinctBy { (addon, catalog) -> com.nuvio.tv.core.search.SearchRowSettings.keyOf(addon.id, catalog.apiType, catalog.id) }
+        }
 
         // Search rows (set on the phone): only switched-on lists, in the order set there;
         // music lists are off unless switched on.
