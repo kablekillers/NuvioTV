@@ -139,8 +139,23 @@ object MusicAccountRepository {
                 return retry
             }
         }
+        // Mixes on the signed-in Home (mood and genre mixes, "RD…" radio lists) aren't ordinary
+        // playlists to the account service, so it can't open them. YouTube Music's own playlist
+        // page can: open them there instead of showing "This playlist couldn't be opened".
+        publicPlaylistSongs(normalizePlaylistId(playlistId))?.let { return Result.success(it) }
         return first
     }
+
+    private fun publicPlaylistSongs(raw: String): List<Song>? = runCatching {
+        kotlinx.coroutines.runBlocking {
+            val page = com.music.bitchord.data.YtMusicRepository.allSongs("VL$raw").getOrNull()
+            if (!page.isNullOrEmpty()) return@runBlocking page
+            // A song radio ("RDAMVM" + the song's id): the same radio a song's "Start radio" plays.
+            if (raw.startsWith("RDAMVM") && raw.length > 6) {
+                com.music.bitchord.data.YtMusicRepository.radio(raw.removePrefix("RDAMVM")).getOrNull()?.takeIf { it.isNotEmpty() }
+            } else null
+        }
+    }.getOrNull()
 
     private fun loadPlaylistSongs(playlistId: String): Result<List<Song>> = runCatching {
         val raw = normalizePlaylistId(playlistId)
