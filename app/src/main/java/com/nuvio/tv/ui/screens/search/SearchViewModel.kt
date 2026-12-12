@@ -99,6 +99,8 @@ class SearchViewModel @Inject constructor(
     private var pendingCatalogResponses = 0
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
+    /** Search rows from the phone (on/off and order); empty = defaults. */
+    @Volatile private var searchRowPrefs: Map<String, com.nuvio.tv.core.sync.SyncSearchRow> = emptyMap()
 
     private companion object {
         const val DISCOVER_INITIAL_LIMIT = 100
@@ -129,6 +131,18 @@ class SearchViewModel @Inject constructor(
             }
         }
         posterOptions.bind(viewModelScope)
+        // Search rows changed (on the phone, synced here): run the current search again with them.
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchRowPrefs.collect { prefs ->
+                val changed = prefs != searchRowPrefs
+                searchRowPrefs = prefs
+                val state = _uiState.value
+                val query = state.submittedQuery.trim()
+                if (changed && query.length >= MIN_SEARCH_QUERY_LENGTH && state.query.trim() == query) {
+                    performSearch(state.query, rememberToHistory = false, keepSuggestions = true)
+                }
+            }
+        }
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
                 .collect { ids -> _watchedMovieIds.value = ids }
@@ -1191,9 +1205,16 @@ class SearchViewModel @Inject constructor(
             addon.catalogs
                 .filter { catalog -> catalog.isSearchable() }
                 .map { catalog -> addon to catalog }
-        }
+        }.distinctBy { (addon, catalog) -> com.nuvio.tv.core.search.SearchRowSettings.keyOf(addon.id, catalog.apiType, catalog.id) }
 
-        return allSearchTargets
+        // Search rows (set on the phone): only switched-on lists, in the order set there;
+        // music lists are off unless switched on.
+        return com.nuvio.tv.core.search.SearchRowSettings.apply(
+            items = allSearchTargets,
+            prefs = searchRowPrefs,
+            keyOf = { (addon, catalog) -> com.nuvio.tv.core.search.SearchRowSettings.keyOf(addon.id, catalog.apiType, catalog.id) },
+            typeOf = { (_, catalog) -> catalog.apiType },
+        )
     }
 
     /**
