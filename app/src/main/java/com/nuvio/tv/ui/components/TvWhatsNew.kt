@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.30" to listOf(
+            "Voice typing in Search and Music search keeps every word you say (it only kept the first word).",
+        ),
         "1.1.29" to listOf(
             "Fixed Music mixes (mood and genre mixes, artist mixes) saying \"This playlist couldn't be opened\" when signed in.",
         ),
