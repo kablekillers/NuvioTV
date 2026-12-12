@@ -134,9 +134,11 @@ internal fun MusicSearchScreen(
                     tint = MusicPalette.textSecondary,
                     modifier = Modifier.size(20.dp)
                 )
+                // Kept here, not echoed back from the ViewModel: voice typing only kept the first word.
+                val fieldText = com.nuvio.tv.ui.components.rememberImeSafeText(state.query)
                 BasicTextField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
+                    value = fieldText.value,
+                    onValueChange = { fieldText.onEdit(it, onQueryChange) },
                     singleLine = true,
                     textStyle = TextStyle(
                         color = MusicPalette.text,
@@ -148,7 +150,7 @@ internal fun MusicSearchScreen(
                     keyboardActions = KeyboardActions(onSearch = {
                         keyboard?.hide()
                         editing = false
-                        onSubmit(state.query)
+                        onSubmit(fieldText.value.text)
                         runCatching { firstFilterFocus.requestFocus() }
                     }),
                     modifier = Modifier

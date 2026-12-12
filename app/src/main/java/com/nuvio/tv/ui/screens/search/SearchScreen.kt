@@ -1317,9 +1317,11 @@ private fun SearchInputField(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
         }
 
+        // Kept here, not echoed back from the ViewModel: voice typing only kept the first word.
+        val fieldText = com.nuvio.tv.ui.components.rememberImeSafeText(query)
         OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChanged,
+            value = fieldText.value,
+            onValueChange = { fieldText.onEdit(it, onQueryChanged) },
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(searchFocusRequester)
