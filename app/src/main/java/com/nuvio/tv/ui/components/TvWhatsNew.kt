@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.29" to listOf(
+            "Fixed Music mixes (mood and genre mixes, artist mixes) saying \"This playlist couldn't be opened\" when signed in.",
+        ),
         "1.1.28" to listOf(
             "Fixed Music doing nothing when you press play: if YouTube asks this TV to sign in, Music now uses your YouTube sign-in or asks you to sign in.",
             "Trailers and Music no longer get in each other's way.",
