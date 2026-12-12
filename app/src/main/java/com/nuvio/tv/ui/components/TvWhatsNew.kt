@@ -58,6 +58,10 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.28" to listOf(
+            "Fixed Music doing nothing when you press play: if YouTube asks this TV to sign in, Music now uses your YouTube sign-in or asks you to sign in.",
+            "Trailers and Music no longer get in each other's way.",
+        ),
         "1.1.27" to listOf(
             "\"Auto-play best tested link\" is back on for everyone. It now plays the top working link even when no link reaches the usual quality bar.",
             "Trailers play when you rest on a poster on Home, and find their trailer faster.",
