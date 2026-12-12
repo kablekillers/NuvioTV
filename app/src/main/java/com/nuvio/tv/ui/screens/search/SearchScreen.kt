@@ -89,7 +89,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -1317,9 +1317,11 @@ private fun SearchInputField(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
         }
 
+        // Kept here, not echoed back from the ViewModel: voice typing only kept the first word.
+        val fieldText = com.nuvio.tv.ui.components.rememberImeSafeText(query)
         OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChanged,
+            value = fieldText.value,
+            onValueChange = { fieldText.onEdit(it, onQueryChanged) },
             modifier = Modifier
                 .weight(1f)
                 .focusRequester(searchFocusRequester)

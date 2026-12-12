@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -227,6 +228,8 @@ class HomeViewModel @Inject constructor(
     internal var collectionsCache: List<Collection> = emptyList()
     internal var homeCatalogOrderKeys: List<String> = emptyList()
     internal var disabledHomeCatalogKeys: Set<String> = emptySet()
+    /** Completed once the saved hidden rows have been read, so the first load never shows them. */
+    internal val disabledHomeCatalogKeysReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     internal var followAddonsOrderEnabled: Boolean = false
     internal var customCatalogTitles: Map<String, String> = emptyMap()
     internal var currentHeroCatalogKeys: List<String> = emptyList()
@@ -378,6 +381,7 @@ class HomeViewModel @Inject constructor(
             observeCollections()
             observeInstalledAddons()
             observeManualAddonRefresh()
+            observeContentFilter()
 
             // Clear CW state when profile changes so items don't leak between profiles.
             var previousProfileId = profileManager.activeProfileId.value
@@ -706,7 +710,13 @@ class HomeViewModel @Inject constructor(
 
     private fun loadContinueWatching() {
         // Immediately restore last known CW from disk cache for instant display.
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        // This is only a head start; if the saved copy is broken in any way,
+        // skip it (the live Continue Watching load still runs) rather than
+        // closing the app.
+        val cacheRestoreGuard = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            android.util.Log.w("HomeViewModel", "Skipped saved Continue Watching: ${e.message}")
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO + cacheRestoreGuard) {
             val cachedInProgress = runCatching { cwEnrichmentCache.getInProgressSnapshot() }.getOrDefault(emptyList())
             val cachedNextUp = runCatching { cwEnrichmentCache.getNextUpSnapshot() }.getOrDefault(emptyList())
             if (cachedInProgress.isEmpty() && cachedNextUp.isEmpty()) return@launch
@@ -783,7 +793,12 @@ class HomeViewModel @Inject constructor(
             )
             if (items.isNotEmpty()) {
                 val (mainItems, upcomingOnly) = splitUpcomingItems(items, sortMode)
-                _uiState.update { it.copy(continueWatchingItems = mainItems, upcomingItems = upcomingOnly) }
+                _uiState.update {
+                    it.copy(
+                        continueWatchingItems = mainItems.uniqueCards(),
+                        upcomingItems = upcomingOnly.uniqueCards()
+                    )
+                }
                 _initialCwResolved.value = true
             }
         }
@@ -847,6 +862,44 @@ class HomeViewModel @Inject constructor(
                 if (addonsCache.isEmpty()) return@collect
                 lastHomeCatalogRefreshAtMs = android.os.SystemClock.elapsedRealtime()
                 refreshVisibleCatalogsPipeline(requestedByUser = true)
+            }
+        }
+    }
+
+    /**
+     * Nuvio KE port: re-judge Home when the profile's content filter changes or new TMDB facts
+     * arrive (titles waiting on them are hidden until then).
+     */
+    private fun observeContentFilter() {
+        // Nuvio KE port (Scout): build today's picks, and redraw Home when they change.
+        com.nuvio.tv.core.scout.ScoutHomeRow.instance?.let { scout ->
+            scout.refresh()
+            viewModelScope.launch {
+                scout.picks.drop(1).collect { scheduleUpdateCatalogRows() }
+            }
+        }
+        val manager = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance ?: return
+        viewModelScope.launch {
+            var lastActive = manager.active.value
+            var lastProfile = profileManager.activeProfileId.value
+            manager.changes.drop(1).collect {
+                scheduleUpdateCatalogRows()
+                val nowActive = manager.active.value
+                val nowProfile = profileManager.activeProfileId.value
+                if (nowActive !== lastActive && nowProfile == lastProfile) {
+                    // Filters edited on this profile: rebuild Continue Watching so loosened
+                    // filters bring titles back.
+                    lastActive = nowActive
+                    loadContinueWatching()
+                } else {
+                    lastActive = nowActive
+                    lastProfile = nowProfile
+                    _uiState.update { state ->
+                        val filtered = state.continueWatchingItems.contentFiltered()
+                        if (filtered.size == state.continueWatchingItems.size) state
+                        else state.copy(continueWatchingItems = filtered)
+                    }
+                }
             }
         }
     }

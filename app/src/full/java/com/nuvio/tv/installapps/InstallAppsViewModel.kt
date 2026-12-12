@@ -42,13 +42,20 @@ class InstallAppsViewModel @Inject constructor(
             _uiState.update { it.copy(isLoading = true, loadFailed = false) }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val request = Request.Builder()
-                        .url("$INSTALL_APPS_CATALOG_URL?t=${System.currentTimeMillis() / 60_000}")
-                        .build()
-                    okHttpClient.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) error("HTTP ${response.code}")
-                        InstallAppsCatalog.parse(response.body?.string().orEmpty(), PLATFORM)
-                    }
+                    val minute = System.currentTimeMillis() / 60_000
+                    fun fetch(url: String): String? = runCatching {
+                        okHttpClient.newCall(Request.Builder().url("$url?t=$minute").build()).execute().use { response ->
+                            if (response.isSuccessful) response.body?.string() else null
+                        }
+                    }.getOrNull()
+                    val catalogJson = fetch(INSTALL_APPS_CATALOG_URL)
+                    val storeHtml = fetch(INSTALL_APPS_STORE_PAGE_URL)
+                    if (catalogJson == null && storeHtml == null) error("Store unreachable")
+                    // Everything on the Kable Killers store page, plus apps.json entries (Nebula etc.).
+                    InstallAppsCatalog.merge(
+                        catalogJson?.let { runCatching { InstallAppsCatalog.parse(it, PLATFORM) }.getOrNull() }.orEmpty(),
+                        storeHtml?.let { InstallAppsCatalog.parseStorePage(it) }.orEmpty()
+                    )
                 }
             }
             _uiState.update {

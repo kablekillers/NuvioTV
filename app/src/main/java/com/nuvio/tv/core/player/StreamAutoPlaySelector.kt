@@ -57,6 +57,25 @@ object StreamAutoPlaySelector {
 
 
 
+    /** "Best tested link": the links that may be auto-played, best first (hardware-decodable ones first). */
+    fun bestTestedOrder(streams: List<Stream>): List<Stream> {
+        val ordered = BestLinkPicker.order(streams.filter { isPlayable(it) })
+        val (hardware, software) = ordered.partition { !DecodeCapability.isSoftwareOnly(it) }
+        return hardware + software
+    }
+
+    /**
+     * "Best tested link" safety net: when no link meets the picker's quality rules but some links
+     * passed the test, the one shown first under TOP WORKING (sharpest it can play, then fastest)
+     * is played instead of making the viewer pick it. Never a link that failed recently.
+     */
+    fun topWorkingFallback(streams: List<Stream>): Stream? {
+        val playable = streams.filter { isPlayable(it) && BestLinkPicker.liveFacts(it).memory >= 0 }
+        val withinCap = playable.filterNot { AutoPlayQuality.isOverCap(it) }
+        return com.nuvio.tv.ui.screens.stream.VodLinkChecker.top(withinCap, 1).firstOrNull()
+            ?: com.nuvio.tv.ui.screens.stream.VodLinkChecker.top(playable, 1).firstOrNull()
+    }
+
     fun selectAutoPlayStream(
         streams: List<Stream>,
         mode: StreamAutoPlayMode,
@@ -98,7 +117,9 @@ object StreamAutoPlaySelector {
         // but must never bypass the user's source and addon/plugin filters.
         val targetBingeGroup = preferredBingeGroup?.trim().orEmpty()
         if (preferBingeGroupInSelection && targetBingeGroup.isNotEmpty()) {
-            val bingeGroupMatch = candidateStreams.firstOrNull { stream ->
+            // Best tested link: last time's binge group only among links that passed the test.
+            val bingePool = if (mode == StreamAutoPlayMode.BEST_TESTED) bestTestedOrder(candidateStreams) else candidateStreams
+            val bingeGroupMatch = bingePool.firstOrNull { stream ->
                 !stream.isExternal() &&
                     stream.behaviorHints?.bingeGroup == targetBingeGroup &&
                     isPlayable(stream)
@@ -116,7 +137,13 @@ object StreamAutoPlaySelector {
 
         return when (mode) {
             StreamAutoPlayMode.MANUAL -> null
-            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) }
+            // Nuvio KE port: skip streams this TV can't decode in hardware unless nothing else plays.
+            // Max auto-play quality: on a low-end device, the first link that isn't 4K comes first.
+            StreamAutoPlayMode.FIRST_STREAM -> candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) && !AutoPlayQuality.isOverCap(it) }
+                ?: candidateStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
+                ?: candidateStreams.firstOrNull { isPlayable(it) }
+            // Only links that passed the test (or are cached), best first; nothing else is auto-played.
+            StreamAutoPlayMode.BEST_TESTED -> bestTestedOrder(candidateStreams).firstOrNull()
             StreamAutoPlayMode.REGEX_MATCH -> {
                 val pattern = regexPattern.trim()
  
@@ -162,7 +189,8 @@ object StreamAutoPlaySelector {
                 }
 
                 if (matchingStreams.isEmpty()) return null
-                matchingStreams.firstOrNull { isPlayable(it) }
+                matchingStreams.firstOrNull { isPlayable(it) && !DecodeCapability.isSoftwareOnly(it) }
+                    ?: matchingStreams.firstOrNull { isPlayable(it) }
             }
 
         }

@@ -80,6 +80,9 @@ class HomeEnrichmentRepositoryBoundaryTest {
         viewModel.seedCatalog(item(itemId))
 
         focusAndSettle(viewModel, item(itemId))
+        // The lookup runs on its own job; on a busy CI machine it can land a moment after the
+        // focus job, so wait for it instead of checking straight away (this test used to flake).
+        awaitCondition { failedRequests.get() > 0 }
         assertTrue("the first lookup should reach the transport", failedRequests.get() > 0)
         assertFalse("a transport failure should leave the item eligible for retry",
             itemId in viewModel.prefetchedExternalMetaIds)
@@ -88,8 +91,14 @@ class HomeEnrichmentRepositoryBoundaryTest {
         focusAndSettle(viewModel, item(otherId))
         focusAndSettle(viewModel, item(itemId))
 
+        awaitCondition { successfulRequests.get() > 0 && itemId in viewModel.prefetchedExternalMetaIds }
         assertTrue("refocusing the item should retry the transport", successfulRequests.get() > 0)
         assertTrue("the resolved item should now be cached", itemId in viewModel.prefetchedExternalMetaIds)
+    }
+
+    private suspend fun awaitCondition(timeoutMs: Long = 5_000, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!condition() && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(25)
     }
 
     private suspend fun focusAndSettle(viewModel: HomeViewModel, item: MetaPreview) {

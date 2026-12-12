@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import com.nuvio.tv.ui.components.trailerpreview.trailerPreviewCard
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
@@ -147,6 +148,8 @@ fun GridContentCard(
                         Modifier
                     }
                 )
+                // Nuvio KE port: card trailer preview.
+                .trailerPreviewCard(item = item, focused = isFocused, onOpen = onClick)
                 .onFocusChanged { state ->
                     isFocused = state.isFocused
                     if (state.isFocused) onFocused()

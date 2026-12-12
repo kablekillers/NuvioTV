@@ -123,6 +123,27 @@ class LayoutPreferenceDataStore @Inject constructor(
     private val preferExternalMetaAddonDetailKey = booleanPreferencesKey("prefer_external_meta_addon_detail")
     private val modernHeroFullScreenBackdropKey = booleanPreferencesKey("modern_hero_full_screen_backdrop")
     private val hideUnreleasedContentKey = booleanPreferencesKey("hide_unreleased_content")
+    /** Search rows from the phone (kk_search_rows), as JSON; absent until they've been received. */
+    private val searchRowsKey = stringPreferencesKey("kk_search_rows")
+    private val searchRowsJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val searchRowsSerializer = kotlinx.serialization.builtins.ListSerializer(com.nuvio.tv.core.sync.SyncSearchRow.serializer())
+
+    private fun parseSearchRows(raw: String?): List<com.nuvio.tv.core.sync.SyncSearchRow>? =
+        raw?.let { runCatching { searchRowsJson.decodeFromString(searchRowsSerializer, it) }.getOrNull() }
+
+    /**
+     * Search rows for the current profile: created profiles that use Profile 1's add-ons follow
+     * Profile 1, the same way the home rows do. Empty when none were set (defaults).
+     */
+    val searchRowPrefs: Flow<Map<String, com.nuvio.tv.core.sync.SyncSearchRow>> =
+        combine(profileManager.activeProfileId, profileManager.profiles) { pid, profiles ->
+            val profile = profiles.find { it.id == pid }
+            if (profile != null && !profile.isPrimary && profile.usesPrimaryAddons) 1 else pid
+        }.distinctUntilChanged().flatMapLatest { effectivePid ->
+            factory.get(effectivePid, FEATURE).data.map { prefs ->
+                com.nuvio.tv.core.search.SearchRowSettings.toMap(parseSearchRows(prefs[searchRowsKey]))
+            }
+        }.distinctUntilChanged()
     private val showFullReleaseDateKey = booleanPreferencesKey("show_full_release_date")
     private val memoryOnlyVerticalScrollKey = booleanPreferencesKey("memory_only_vertical_scroll")
     private val smoothBringIntoViewEnabledKey = booleanPreferencesKey("smooth_bring_into_view_enabled")
@@ -933,6 +954,10 @@ class LayoutPreferenceDataStore @Inject constructor(
             val disabledKeys = remoteDisabledKeys + local.disabledKeys.filter(ServerCatalog::isServerKey)
             val titles = remoteTitles + local.customTitles.filterKeys(ServerCatalog::isServerKey)
             prefs[hideUnreleasedContentKey] = payload.hideUnreleasedContent
+            // Search rows: only when the sender has them; null keeps this device's.
+            payload.searchRows?.let { rows ->
+                prefs[searchRowsKey] = searchRowsJson.encodeToString(searchRowsSerializer, rows.sortedBy { it.order })
+            }
             if (orderKeys.isNotEmpty()) {
                 prefs[homeCatalogOrderKeysKey] = gson.toJson(orderKeys)
             } else {
@@ -956,7 +981,8 @@ class LayoutPreferenceDataStore @Inject constructor(
             orderKeys = parseCatalogKeys(prefs.getStringOrMigrateSet(homeCatalogOrderKeysKey)),
             disabledKeys = parseCatalogKeys(prefs.getStringOrMigrateSet(disabledHomeCatalogKeysKey)).toSet(),
             customTitles = parseCustomTitles(prefs.getStringOrMigrateSet(customCatalogTitlesKey)),
-            hideUnreleasedContent = prefs[hideUnreleasedContentKey] ?: false
+            hideUnreleasedContent = prefs[hideUnreleasedContentKey] ?: false,
+            searchRows = parseSearchRows(prefs[searchRowsKey])
         )
     }
 }

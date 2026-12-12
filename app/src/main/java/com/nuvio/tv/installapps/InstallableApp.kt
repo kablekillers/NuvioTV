@@ -28,6 +28,10 @@ const val URL_INSTALL_ID = "__url__"
 const val INSTALL_APPS_CATALOG_URL =
     "https://raw.githubusercontent.com/kablekillers/Kable-Killers-Store/main/apps.json"
 
+/** The Kable Killers store page itself: every APK card on it is listed in the app too. */
+const val INSTALL_APPS_STORE_PAGE_URL =
+    "https://raw.githubusercontent.com/kablekillers/Kable-Killers-Store/main/index.html"
+
 object InstallAppsCatalog {
 
     /**
@@ -55,6 +59,64 @@ object InstallAppsCatalog {
             )
         }
     }
+
+    private val CARD = Regex("""<a\b([^>]*)>(.*?)</a>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val HREF = Regex("""href\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+    private val NAME = Regex("""<div\s+class="name"\s*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+    private val DESC = Regex("""<div\s+class="desc"\s*>(.*?)</div>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+
+    /**
+     * Every download card on the store page ([INSTALL_APPS_STORE_PAGE_URL]) whose link is an .apk, so the
+     * in-app list always matches the store without keeping a second list. Windows downloads are skipped.
+     */
+    fun parseStorePage(html: String): List<InstallableApp> =
+        CARD.findAll(html).mapNotNull { match ->
+            val attributes = match.groupValues[1]
+            if (!Regex("""class\s*=\s*"[^"]*\bcard\b""", RegexOption.IGNORE_CASE).containsMatchIn(attributes)) return@mapNotNull null
+            val href = HREF.find(attributes)?.groupValues?.get(1)?.trim() ?: return@mapNotNull null
+            if (!href.substringBefore('?').lowercase().endsWith(".apk")) return@mapNotNull null
+            val apkUrl = normalizeApkUrl(href) ?: return@mapNotNull null
+            val body = match.groupValues[2]
+            val name = NAME.find(body)?.groupValues?.get(1)?.let(::plainText).orEmpty()
+            if (name.isEmpty()) return@mapNotNull null
+            InstallableApp(
+                id = "store:" + apkUrl.substringAfterLast('/').substringBefore('?'),
+                name = name,
+                description = DESC.find(body)?.groupValues?.get(1)?.let(::plainText).orEmpty(),
+                apkUrl = apkUrl
+            )
+        }.toList()
+
+    /**
+     * Store apps left out of Install Apps on the TV: the phone-only Spotify, the two phone
+     * installers (KK Installer, KK Install Checker) and the Dartball app.
+     */
+    private val HIDDEN = listOf(
+        Regex("spotify.*mobile", RegexOption.IGNORE_CASE),
+        Regex("\\bkk[ -]?install", RegexOption.IGNORE_CASE),
+        Regex("dartball", RegexOption.IGNORE_CASE),
+    )
+
+    fun isHidden(app: InstallableApp): Boolean {
+        val file = app.apkUrl.substringAfterLast('/').substringBefore('?')
+        return HIDDEN.any { it.containsMatchIn(app.name) || it.containsMatchIn(file) }
+    }
+
+    /** apps.json entries first (they can carry a package name), then store-page cards not already listed. */
+    fun merge(catalog: List<InstallableApp>, storePage: List<InstallableApp>): List<InstallableApp> {
+        val seenUrls = catalog.map { it.apkUrl.lowercase() }.toMutableSet()
+        val seenNames = catalog.map { it.name.lowercase() }.toMutableSet()
+        return (catalog + storePage.filter { app ->
+            seenUrls.add(app.apkUrl.lowercase()) && seenNames.add(app.name.lowercase())
+        }).filterNot(::isHidden)
+    }
+
+    private fun plainText(html: String): String =
+        html.replace(Regex("<[^>]+>"), " ")
+            .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+            .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     /** Returns an http(s) URL, adding https:// when no scheme was typed, or null if it isn't a usable link. */
     fun normalizeApkUrl(raw: String): String? {

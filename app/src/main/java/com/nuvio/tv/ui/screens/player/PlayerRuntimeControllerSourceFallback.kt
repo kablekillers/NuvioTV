@@ -11,14 +11,19 @@ private const val SOURCE_SEARCH_WAIT_MS = 15_000L
 private const val SOURCE_SEARCH_POLL_MS = 500L
 
 /**
- * Last step before a startup error: quietly play the next source from the same list the Sources
- * panel shows, up to [MAX_SOURCE_FALLBACKS] times. Runs only before the first frame, after the
- * engine switch, retries and server fallback have had their turn.
+ * Last step before a playback error: quietly play the next source from the same list the Sources
+ * panel shows, up to [MAX_SOURCE_FALLBACKS] times, after the engine switch, retries and server
+ * fallback have had their turn.
+ *
+ * Kable Killers: also when a movie or episode dies part-way through (it carries on from where it
+ * stopped). With "Best tested link" auto-play, only links that passed the background test (or are
+ * cached on debrid) are switched to, best first.
  *
  * Returns true when a fallback was started and the error must not be shown.
  */
 internal fun PlayerRuntimeController.tryNextSourceFallback(): Boolean {
-    if (hasRenderedFirstFrame) return false
+    // Mid-play: movies and episodes only (live channels have their own reconnect).
+    if (hasRenderedFirstFrame && com.nuvio.tv.ui.screens.stream.LiveLinkChecker.appliesTo(contentType)) return false
     if (sourceFallbackJob?.isActive == true) return true
     if (sourceFallbackAttempts >= MAX_SOURCE_FALLBACKS) return false
     val failedUrl = currentStreamUrl
@@ -29,10 +34,15 @@ internal fun PlayerRuntimeController.tryNextSourceFallback(): Boolean {
         showRecoveryOverlay()
         // Reuses the Sources panel search, so results already found are used right away.
         loadSourceStreams(forceRefresh = false)
+        bestTestedFallbackPrepare()
         var waited = 0L
         var next = nextFallbackCandidate()
         while (next == null && waited < SOURCE_SEARCH_WAIT_MS) {
-            if (!_uiState.value.isLoadingSourceStreams && _uiState.value.sourceAllStreams.isNotEmpty()) break
+            if (!_uiState.value.isLoadingSourceStreams && _uiState.value.sourceAllStreams.isNotEmpty() &&
+                // Best tested link: also give the background link tests a chance to finish.
+                (streamAutoPlayModeSetting != com.nuvio.tv.data.local.StreamAutoPlayMode.BEST_TESTED ||
+                    !com.nuvio.tv.ui.screens.stream.VodLinkChecker.isBusy())
+            ) break
             delay(SOURCE_SEARCH_POLL_MS)
             waited += SOURCE_SEARCH_POLL_MS
             next = nextFallbackCandidate()
@@ -60,7 +70,26 @@ internal fun PlayerRuntimeController.tryNextSourceFallback(): Boolean {
     return true
 }
 
-private fun PlayerRuntimeController.nextFallbackCandidate() =
+private fun PlayerRuntimeController.bestTestedFallbackPrepare() {
+    if (streamAutoPlayModeSetting != com.nuvio.tv.data.local.StreamAutoPlayMode.BEST_TESTED) return
+    com.nuvio.tv.core.player.BestLinkPicker.viewing = contentId to title
+    com.nuvio.tv.ui.screens.stream.VodLinkChecker.preferFullHd = true
+}
+
+private fun PlayerRuntimeController.nextFallbackCandidate(): com.nuvio.tv.domain.model.Stream? {
+    val all = _uiState.value.sourceAllStreams
+    if (streamAutoPlayModeSetting == com.nuvio.tv.data.local.StreamAutoPlayMode.BEST_TESTED) {
+        // Tested links only, best first; keep testing the rest in the background.
+        if (all.isNotEmpty()) com.nuvio.tv.ui.screens.stream.VodLinkChecker.check(all)
+        return com.nuvio.tv.core.player.StreamAutoPlaySelector.bestTestedOrder(all).firstOrNull { stream ->
+            val url = stream.getStreamUrl()
+            (url == null || url !in sourceFallbackTriedUrls) && url != currentStreamUrl
+        }
+    }
+    return nextListFallbackCandidate()
+}
+
+private fun PlayerRuntimeController.nextListFallbackCandidate() =
     _uiState.value.sourceAllStreams.firstOrNull { stream ->
         val url = stream.getStreamUrl()
         // Links still to be resolved (debrid, server, YouTube) have no URL yet; switchToSourceStream resolves them.

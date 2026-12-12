@@ -2,7 +2,7 @@ package com.nuvio.tv.ui.screens.tmdb
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.Crossfade
 import android.graphics.Bitmap
 import androidx.compose.foundation.ExperimentalFoundationApi

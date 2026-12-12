@@ -20,6 +20,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -161,6 +164,44 @@ internal fun LayoutHomeContentSection(
         checked = uiState.catalogTypeSuffixEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetCatalogTypeSuffixEnabled(!uiState.catalogTypeSuffixEnabled)) }
     )
+    // Nuvio KE port (Scout): the profile's "Picked for you" Home row.
+    com.nuvio.tv.core.scout.ScoutHomeRow.instance?.let { scout ->
+        val scoutOn by scout.enabled.collectAsState(initial = true)
+        val scope = rememberCoroutineScope()
+        SettingsToggleRow(
+            title = "Picked for you",
+            subtitle = "A Home row of titles like the ones this profile watched and liked, updated once a day.",
+            checked = scoutOn,
+            onToggle = { scope.launch { scout.setEnabled(!scoutOn) } }
+        )
+    }
+    // Nuvio KE port: card trailer preview.
+    run {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.load(context)
+        }
+        val previewOn by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.collectAsState()
+        val previewDelay by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.delaySeconds.collectAsState()
+        SettingsToggleRow(
+            title = "Trailer preview",
+            subtitle = "Rest on a poster and its trailer plays over it, muted; after a moment it grows with sound. OK opens the title, Back or the arrows close it. Turn off the expanded-card trailer above to use this.",
+            checked = previewOn,
+            onToggle = { com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.setEnabled(context, !previewOn) }
+        )
+        if (previewOn) {
+            SliderSettingsItem(
+                title = "Trailer preview wait",
+                subtitle = "How long to rest on a poster before its trailer plays.",
+                value = previewDelay,
+                valueText = "$previewDelay s",
+                minValue = com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.MIN_DELAY_S,
+                maxValue = com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.MAX_DELAY_S,
+                step = 1,
+                onValueChange = { com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.setDelaySeconds(context, it) }
+            )
+        }
+    }
     SettingsToggleRow(
         title = stringResource(R.string.layout_hide_unreleased),
         subtitle = stringResource(R.string.layout_hide_unreleased_sub),

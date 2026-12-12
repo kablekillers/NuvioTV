@@ -10,6 +10,8 @@ data class StreamScreenUiState(
     val isDirectAutoPlayFlow: Boolean = false,
     val showDirectAutoPlayOverlay: Boolean = false,
     val autoPlayDecided: Boolean = false,
+    /** "Merge all sources": the all-add-ons list is one merged list; cards show where each link came from. */
+    val mergedSources: Boolean = false,
     val externalPlayerOverlayVisible: Boolean = false,
     val directAutoPlayMessage: String? = null,
     val directAutoPlayProgress: Float? = null,

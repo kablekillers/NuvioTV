@@ -126,7 +126,16 @@ fun TrailerPlayer(
                 val audioSource = mediaSourceFactory.createMediaSource(MediaItem.fromUri(trailerAudioUrl))
                 player.setMediaSource(MergingMediaSource(videoSource, audioSource))
             } else {
-                player.setMediaItem(MediaItem.fromUri(trailerUrl))
+                val engineHeaders = com.nuvio.tv.music.MusicStreamResolver.headersFor(trailerUrl)
+                if (engineHeaders != null) {
+                    // A trailer from the app's YouTube engine: fetch it with that engine's headers.
+                    val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                        .setDefaultRequestProperties(engineHeaders)
+                        .apply { engineHeaders["User-Agent"]?.let { setUserAgent(it) } }
+                    player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(MediaItem.fromUri(trailerUrl)))
+                } else {
+                    player.setMediaItem(MediaItem.fromUri(trailerUrl))
+                }
             }
             player.prepare()
             player.playWhenReady = true

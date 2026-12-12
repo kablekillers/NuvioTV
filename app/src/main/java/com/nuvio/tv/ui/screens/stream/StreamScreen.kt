@@ -2,10 +2,11 @@
 
 package com.nuvio.tv.ui.screens.stream
 
+import com.nuvio.tv.ui.screens.sports.SportsAddonPriority
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -418,6 +419,34 @@ fun StreamScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            // Live sports / TV lists (same as Mobile): test direct links in the
+            // background and hide clearly dead ones (never all of them), and list
+            // the premium sports add-ons first.
+            val liveCheck = LiveLinkChecker.appliesTo(uiState.contentType)
+            val checkable = remember(uiState.filteredStreams, liveCheck) {
+                if (liveCheck) uiState.filteredStreams.filter(LiveLinkChecker::isTestable) else emptyList()
+            }
+            LaunchedEffect(checkable) { if (checkable.isNotEmpty()) LiveLinkChecker.check(checkable) }
+            val deadCount = checkable.count { LiveLinkChecker.health(it) == LinkHealth.Dead }
+            val hideDead = deadCount > 0 && deadCount < checkable.size
+            val shownStreams = if (!liveCheck) uiState.filteredStreams else uiState.filteredStreams
+                .filter { !hideDead || LiveLinkChecker.health(it) != LinkHealth.Dead }
+                .sortedBy { SportsAddonPriority.rank(it.addonName, it.sourceAddonId) }
+                // Remember what works: links that played here before go first.
+                .sortedByDescending {
+                    com.nuvio.tv.core.links.LinkMemory.score(uiState.videoId, uiState.title, it.addonName, it.name ?: it.addonName)
+                }
+                // ⚡ links (the add-on's own best pick) next, and links that were tested and play
+                // (✓ Verified) at the very top.
+                .sortedByDescending { it.name.orEmpty().contains('⚡') || it.title.orEmpty().contains('⚡') || it.description.orEmpty().contains('⚡') }
+                .sortedByDescending { LiveLinkChecker.health(it) == LinkHealth.Verified }
+            // Movies and episodes (as on Mobile): links are tested in the background (best quality
+            // first, six at a time); the best six that work (sharpest, then fastest) move to the top.
+            val vodStreams = if (liveCheck) emptyList() else uiState.filteredStreams
+            LaunchedEffect(vodStreams.size) { if (vodStreams.isNotEmpty()) VodLinkChecker.check(vodStreams) }
+            val topWorking = if (liveCheck || uiState.selectedAddonFilter != null) emptyList() else VodLinkChecker.top(vodStreams)
+            val listedStreams = if (topWorking.isEmpty()) shownStreams
+                else topWorking + shownStreams.filterNot { s -> topWorking.any { it === s } }
             // Content overlay
             Row(
                 modifier = Modifier.fillMaxSize()
@@ -442,7 +471,9 @@ fun StreamScreen(
                 RightStreamSection(
                     isLoading = uiState.isLoading,
                     error = uiState.error,
-                    streams = uiState.filteredStreams,
+                    streams = listedStreams,
+                    topWorkingCount = topWorking.size,
+                    mergedSources = uiState.mergedSources && uiState.selectedAddonFilter == null,
                     availableAddons = uiState.availableAddons,
                     sourceChips = uiState.sourceChips,
                     selectedAddonFilter = uiState.selectedAddonFilter,
@@ -453,7 +484,7 @@ fun StreamScreen(
                     onAddonFilterSelected = { viewModel.onEvent(StreamScreenEvent.OnAddonFilterSelected(it)) },
                     onRefresh = { viewModel.onEvent(StreamScreenEvent.OnRefresh) },
                     onStreamSelected = { stream ->
-                        val currentIndex = uiState.filteredStreams.indexOfFirst {
+                        val currentIndex = listedStreams.indexOfFirst {
                             it.url == stream.url &&
                                 it.infoHash == stream.infoHash &&
                                 it.ytId == stream.ytId &&
@@ -733,6 +764,8 @@ private fun RightStreamSection(
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
     hasBadgeRules: Boolean = false,
+    topWorkingCount: Int = 0,
+    mergedSources: Boolean = false,
     onAddonFilterSelected: (String?) -> Unit,
     onRefresh: () -> Unit,
     onStreamSelected: (Stream) -> Unit,
@@ -921,6 +954,8 @@ private fun RightStreamSection(
                             showAddonLogo = showAddonLogo,
                             badgePlacement = badgePlacement,
                             hasBadgeRules = hasBadgeRules,
+                            topWorkingCount = topWorkingCount,
+                            mergedSources = mergedSources,
                             onAddonFilterSelected = { onAddonFilterSelectedGuarded(it) },
                             orderedAddonNames = orderedAddonNames,
                             onRequestChipFocus = { requestChipFocus(it) },
@@ -1039,6 +1074,8 @@ private fun StreamsList(
     showAddonLogo: Boolean = true,
     badgePlacement: StreamBadgePlacement = StreamBadgePlacement.BOTTOM,
     hasBadgeRules: Boolean = false,
+    topWorkingCount: Int = 0,
+    mergedSources: Boolean = false,
     onAddonFilterSelected: (String?) -> Unit = {},
     orderedAddonNames: List<String> = emptyList(),
     onRequestChipFocus: (Int) -> Unit = {},
@@ -1182,9 +1219,19 @@ private fun StreamsList(
         itemsIndexed(streams, key = { index, _ ->
             streamKeys[index]
         }) { index, stream ->
+            Column {
+            if (topWorkingCount > 0 && (index == 0 || index == topWorkingCount)) {
+                Text(
+                    if (index == 0) "⚡ TOP WORKING" else "ALL LINKS",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (index == 0) Color(0xFF4ADE80) else NuvioTheme.extendedColors.textTertiary,
+                    modifier = Modifier.padding(start = NuvioTheme.spacing.xs, top = NuvioTheme.spacing.xs),
+                )
+            }
             Box(modifier = Modifier.padding(vertical = NuvioTheme.spacing.xs)) {
                 StreamCard(
                     stream = stream,
+                    sourceLabel = if (mergedSources) StreamSourceMerger.sourceLabel(stream) else null,
                     showFileSizeBadges = showFileSizeBadges,
                     showAddonLogo = showAddonLogo,
                     badgePlacement = badgePlacement,
@@ -1209,6 +1256,7 @@ private fun StreamsList(
                     }} else null
                 )
             }
+            }
         }
     }
 }
@@ -1217,6 +1265,8 @@ private fun StreamsList(
 @Composable
 private fun StreamCard(
     stream: Stream,
+    /** Merged source list: a small "where it came from" label above the link name. */
+    sourceLabel: String? = null,
     showFileSizeBadges: Boolean,
     showAddonLogo: Boolean,
     badgePlacement: StreamBadgePlacement,
@@ -1321,6 +1371,15 @@ private fun StreamCard(
                     Spacer(modifier = Modifier.height(NuvioTheme.spacing.xxs))
                 }
 
+                if (!sourceLabel.isNullOrBlank()) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NuvioTheme.colors.Primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     text = streamName,
                     modifier = Modifier.align(streamName.contentTextDirection().toAbsoluteAlignment()),
@@ -1343,6 +1402,19 @@ private fun StreamCard(
                     }
                 }
 
+                // Nuvio KE port: compatibility warning for streams this TV can't decode in hardware.
+                val decodeWarning = remember(stream) {
+                    com.nuvio.tv.core.player.DecodeCapability.warning(stream)
+                        ?: com.nuvio.tv.core.player.AutoPlayQuality.warning(stream)
+                }
+                if (decodeWarning != null) {
+                    Text(
+                        text = decodeWarning,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = androidx.compose.ui.graphics.Color(0xFFFFB74D)
+                    )
+                }
+
                 if (hasBadges && badgePlacement == StreamBadgePlacement.BOTTOM) {
                     if (stream.badges.isNotEmpty() || (showFileSizeBadges && stream.behaviorHints?.videoSize != null)) {
                         StreamBadgeChips(
@@ -1359,6 +1431,15 @@ private fun StreamCard(
                 }
             }
 
+            val verified = LiveLinkChecker.health(stream) == LinkHealth.Verified
+            if (verified && !showAddonLogo) {
+                Text("✓ Verified", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+            }
+            // Movies / episodes: tested and sends video, with its download speed.
+            val vod = VodLinkChecker.probe(stream)?.takeIf { it.working == true }
+            if (vod != null && !showAddonLogo) {
+                Text(vodBadge(vod), style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+            }
             if (showAddonLogo) {
                 Column(
                     horizontalAlignment = Alignment.End
@@ -1384,6 +1465,12 @@ private fun StreamCard(
                         color = NuvioTheme.extendedColors.textTertiary,
                         maxLines = 1
                     )
+                    if (verified) {
+                        Text("✓ Verified", style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+                    }
+                    if (vod != null) {
+                        Text(vodBadge(vod), style = MaterialTheme.typography.labelSmall, color = Color(0xFF4ADE80), maxLines = 1)
+                    }
                 }
             }
         }
@@ -1492,3 +1579,6 @@ internal fun PlayerChoiceDialog(
         }
     }
 }
+
+private fun vodBadge(p: VodProbe): String =
+    "⚡ Working" + (if (p.mbps >= 1) " · ${p.mbps.toInt()} Mbps" else "")

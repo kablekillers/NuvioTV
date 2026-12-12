@@ -13,14 +13,17 @@ import kotlinx.coroutines.flow.first
 import javax.inject.Inject
 import javax.inject.Singleton
 
+// Saved with Gson. Fields are nullable on purpose: Gson skips Kotlin's null checks, so an entry
+// written by another build (or a damaged one) can come back with a missing key. Those entries
+// are dropped when read instead of crashing the app every time progress is saved.
 private data class PendingProgressUpsert(
-    val key: String,
-    val progress: WatchProgress
+    val key: String?,
+    val progress: WatchProgress?
 )
 
 private data class PendingWatchedUpsert(
-    val key: WatchedMutationKey,
-    val item: WatchedItem
+    val key: WatchedMutationKey?,
+    val item: WatchedItem?
 )
 
 @Singleton
@@ -43,7 +46,9 @@ class WatchStateMutationStore @Inject constructor(
         entries: Map<String, WatchProgress>,
         profileId: Int
     ) {
-        val entries = entries.filterValues { !ServerItemRef.isServerId(it.contentId) }
+        val entries = entries.filter { (key, progress) ->
+            key.isNotBlank() && !ServerItemRef.isServerId(progress.contentId)
+        }
         if (entries.isEmpty()) return
         store(profileId).edit { preferences ->
             val pending = parseProgressUpserts(preferences[progressUpsertsKey]).toMutableMap()
@@ -184,14 +189,20 @@ class WatchStateMutationStore @Inject constructor(
 
     private fun parseProgressUpserts(raw: Set<String>?): Map<String, WatchProgress> {
         return raw.orEmpty().mapNotNull { json ->
-            runCatching { gson.fromJson(json, PendingProgressUpsert::class.java) }.getOrNull()
-        }.associate { it.key to it.progress }
+            val entry = runCatching { gson.fromJson(json, PendingProgressUpsert::class.java) }.getOrNull()
+            val key = entry?.key?.trim()?.takeIf { it.isNotEmpty() }
+            val progress = entry?.progress
+            if (key != null && progress != null) key to progress else null
+        }.toMap()
     }
 
     private fun parseWatchedUpserts(raw: Set<String>?): Map<WatchedMutationKey, WatchedItem> {
         return raw.orEmpty().mapNotNull { json ->
-            runCatching { gson.fromJson(json, PendingWatchedUpsert::class.java) }.getOrNull()
-        }.associate { it.key to it.item }
+            val entry = runCatching { gson.fromJson(json, PendingWatchedUpsert::class.java) }.getOrNull()
+            val key = entry?.key
+            val item = entry?.item
+            if (key != null && item != null) key to item else null
+        }.toMap()
     }
 
     private fun parseWatchedDeletes(raw: Set<String>?): Set<WatchedMutationKey> {

@@ -99,6 +99,8 @@ class SearchViewModel @Inject constructor(
     private var pendingCatalogResponses = 0
     private var revealBatchAfterNextDiscoverFetch = false
     private var hideUnreleasedContent = false
+    /** Search rows from the phone (on/off and order); empty = defaults. */
+    @Volatile private var searchRowPrefs: Map<String, com.nuvio.tv.core.sync.SyncSearchRow> = emptyMap()
 
     private companion object {
         const val DISCOVER_INITIAL_LIMIT = 100
@@ -117,8 +119,30 @@ class SearchViewModel @Inject constructor(
         const val MAX_RECENT_SEARCHES = 8
     }
 
+    /** Nuvio KE port: Discover results through the active profile's content filter. */
+    private fun kkContentFiltered(items: List<MetaPreview>): List<MetaPreview> =
+        com.nuvio.tv.core.contentfilter.ContentFilterManager.instance?.filterItems(items) ?: items
+
     init {
+        // Nuvio KE port: re-judge results when TMDB facts arrive for titles still being checked.
+        com.nuvio.tv.core.contentfilter.ContentFilterManager.instance?.let { manager ->
+            viewModelScope.launch {
+                manager.changes.collect { if (catalogsMap.isNotEmpty()) scheduleCatalogRowsUpdate() }
+            }
+        }
         posterOptions.bind(viewModelScope)
+        // Search rows changed (on the phone, synced here): run the current search again with them.
+        viewModelScope.launch {
+            layoutPreferenceDataStore.searchRowPrefs.collect { prefs ->
+                val changed = prefs != searchRowPrefs
+                searchRowPrefs = prefs
+                val state = _uiState.value
+                val query = state.submittedQuery.trim()
+                if (changed && query.length >= MIN_SEARCH_QUERY_LENGTH && state.query.trim() == query) {
+                    performSearch(state.query, rememberToHistory = false, keepSuggestions = true)
+                }
+            }
+        }
         viewModelScope.launch {
             watchProgressRepository.observeWatchedMovieIds()
                 .collect { ids -> _watchedMovieIds.value = ids }
@@ -890,8 +914,15 @@ class SearchViewModel @Inject constructor(
             } else {
                 orderedRows
             }
+            // Nuvio KE port: the active profile's content filters and rating limit.
+            val contentFilter = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance
+                ?.takeIf { it.active.value != null }
+            val shownRows = if (contentFilter == null) filteredRows else filteredRows.map { row ->
+                if (row.isLoading && row.items.firstOrNull()?.id?.startsWith("__placeholder_") == true) row
+                else contentFilter.filterRow(row)
+            }
             state.copy(
-                catalogRows = filteredRows
+                catalogRows = shownRows
             )
         }
     }
@@ -1041,7 +1072,7 @@ class SearchViewModel @Inject constructor(
         val remaining = pending.drop(DISCOVER_SHOW_MORE_BATCH)
         _uiState.update {
             it.copy(
-                discoverResults = it.discoverResults + nextBatch,
+                discoverResults = it.discoverResults + kkContentFiltered(nextBatch),
                 pendingDiscoverResults = remaining
             )
         }
@@ -1136,7 +1167,7 @@ class SearchViewModel @Inject constructor(
                             it.copy(
                                 discoverLoading = false,
                                 discoverLoadingMore = false,
-                                discoverResults = visible,
+                                discoverResults = kkContentFiltered(visible),
                                 pendingDiscoverResults = pending,
                                 discoverHasMore = if (shouldStopPagination) false else result.data.hasMore,
                                 discoverPage = if (shouldStopPagination) it.discoverPage else currentPage
@@ -1176,7 +1207,14 @@ class SearchViewModel @Inject constructor(
                 .map { catalog -> addon to catalog }
         }
 
-        return allSearchTargets
+        // Search rows (set on the phone): only switched-on lists, in the order set there;
+        // music lists are off unless switched on.
+        return com.nuvio.tv.core.search.SearchRowSettings.apply(
+            items = allSearchTargets,
+            prefs = searchRowPrefs,
+            keyOf = { (addon, catalog) -> com.nuvio.tv.core.search.SearchRowSettings.keyOf(addon.id, catalog.apiType, catalog.id) },
+            typeOf = { (_, catalog) -> catalog.apiType },
+        )
     }
 
     /**

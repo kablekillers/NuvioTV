@@ -49,7 +49,21 @@ data class SyncCatalogItem(
 data class SyncHomeCatalogPayload(
     @SerialName("hide_unreleased_content") val hideUnreleasedContent: Boolean = false,
     val items: List<SyncCatalogItem> = emptyList(),
+    /**
+     * Kable Killers: Search rows (set on the phone): on/off and order per add-on search list.
+     * Null when the sender doesn't have it: the receiver keeps its own then. Empty: defaults.
+     */
+    @SerialName(KK_SEARCH_ROWS_KEY) val searchRows: List<SyncSearchRow>? = null,
 )
+
+@Serializable
+data class SyncSearchRow(
+    val key: String,
+    val enabled: Boolean = true,
+    val order: Int = 0,
+)
+
+internal const val KK_SEARCH_ROWS_KEY = "kk_search_rows"
 
 private data class HomeCatalogSyncScope(
     val userId: String,
@@ -66,7 +80,11 @@ internal fun mergeHomeCatalogSettingsJson(
     localJson: JsonObject
 ): JsonObject = buildJsonObject {
     remoteJson?.forEach { (key, value) -> put(key, value) }
-    localJson.forEach { (key, value) -> put(key, value) }
+    localJson.forEach { (key, value) ->
+        // A device without Search rows never wipes the phone's: the remote value stays.
+        if (key == KK_SEARCH_ROWS_KEY && value is kotlinx.serialization.json.JsonNull) return@forEach
+        put(key, value)
+    }
 }
 
 @Singleton
@@ -124,7 +142,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
             val syncScope = currentScope(profileId)
                 ?: return@withContext Result.success(false)
             val localState = layoutPreferenceDataStore.getHomeCatalogSettingsState()
-            Log.d(TAG, "Pull start profile=$profileId ${localState.summary()}")
+            Log.w(TAG, "Pull start profile=$profileId ${localState.summary()}")
 
             if (localState.disabledKeys.any(::hasLegacyHomeCatalogDisabledKeyFormat)) {
                 val localPayload = loadLocalPayload()
@@ -150,7 +168,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
                 settingsJson = remoteBlob?.settingsJson ?: buildJsonObject { }
             )
             if (remoteBlob == null) {
-                Log.d(TAG, "No remote row profile=$profileId; preserving local (startup is pull-only)")
+                Log.w(TAG, "No remote row profile=$profileId; preserving local (startup is pull-only)")
                 return@withContext Result.success(false)
             }
 
@@ -159,10 +177,10 @@ class HomeCatalogSettingsSyncService @Inject constructor(
                 Log.w(TAG, "Pull parse failure profile=$profileId")
                 return@withContext Result.success(false)
             }
-            Log.d(TAG, "Pull remote payload profile=$profileId ${remotePayload.summary()}")
+            Log.w(TAG, "Pull remote payload profile=$profileId ${remotePayload.summary()}")
 
             if (remotePayload.items.isEmpty()) {
-                Log.d(TAG, "Remote payload empty profile=$profileId; preserving local (startup is pull-only)")
+                Log.w(TAG, "Remote payload empty profile=$profileId; preserving local (startup is pull-only)")
                 return@withContext Result.success(false)
             }
 
@@ -173,7 +191,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
                 isSyncingFromRemote = false
             }
 
-            Log.d(TAG, "Pull apply success profile=$profileId ${remotePayload.summary()}")
+            Log.w(TAG, "Pull apply success profile=$profileId ${remotePayload.summary()}")
             Result.success(true)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to pull home catalog settings", e)
@@ -191,6 +209,9 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         }
     }
 
+    /** Profile 1's Home rows, in the shape Nuvio stores them (for the Kable Killers backup). */
+    internal suspend fun localPayloadForBackup(): SyncHomeCatalogPayload = loadLocalPayload()
+
     private suspend fun loadLocalPayload(): SyncHomeCatalogPayload {
         val addons = addonRepository.getInstalledAddons().first().enabledAddons()
         val collections = collectionsDataStore.getCurrentCollections()
@@ -198,6 +219,15 @@ class HomeCatalogSettingsSyncService @Inject constructor(
     }
 
     private suspend fun pushPayload(syncScope: HomeCatalogSyncScope, payload: SyncHomeCatalogPayload) {
+        // Without Search rows of its own and no copy of the remote blob yet, read the remote
+        // first so the phone's Search rows are carried over instead of dropped by this push.
+        if (payload.searchRows == null && cachedSharedSettings?.scope != syncScope) {
+            runCatching { fetchRemoteBlob(syncScope.profileId) }.getOrNull()?.let { blob ->
+                if (currentScope(syncScope.profileId) == syncScope) {
+                    cachedSharedSettings = CachedSharedSettings(syncScope, blob.settingsJson)
+                }
+            }
+        }
         val jsonElement = mergedSharedPayloadJson(syncScope, payload)
 
         val params = buildJsonObject {

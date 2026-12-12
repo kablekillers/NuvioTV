@@ -8,7 +8,7 @@ package com.nuvio.tv.ui.screens.home
 
 import com.nuvio.tv.ui.theme.NuvioTheme
 
-import androidx.activity.compose.BackHandler
+import com.nuvio.tv.ui.util.BackHandler
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -152,7 +153,12 @@ fun ModernHomeContent(
     val alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo
     val fullScreenBackdrop = uiState.modernHeroFullScreenBackdropEnabled
     val trailerPlaybackTarget = uiState.focusedPosterBackdropTrailerPlaybackTarget
+    // Kable Killers: with the trailer preview on, it owns trailers on Home cards. The card
+    // expand (a resize, a new picture and a row scroll 3 s after focus) and the older hero/card
+    // trailer stop it on Home, while Library (no expand) played fine, so both step aside for it.
+    val trailerPreviewOn by com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.collectAsState()
     val effectiveAutoplayEnabled =
+        !trailerPreviewOn &&
         uiState.focusedPosterBackdropTrailerEnabled &&
             (useLandscapePosters || uiState.focusedPosterBackdropExpandEnabled)
     val landscapeExpandedCardMode =
@@ -160,8 +166,8 @@ fun ModernHomeContent(
             effectiveAutoplayEnabled &&
             trailerPlaybackTarget == FocusedPosterTrailerPlaybackTarget.EXPANDED_CARD
     val effectiveExpandEnabled =
-        (uiState.focusedPosterBackdropExpandEnabled && !useLandscapePosters) ||
-            landscapeExpandedCardMode
+        ((uiState.focusedPosterBackdropExpandEnabled && !useLandscapePosters) ||
+            landscapeExpandedCardMode) && !trailerPreviewOn
     val shouldActivateFocusedPosterFlow =
         effectiveExpandEnabled ||
             (effectiveAutoplayEnabled &&

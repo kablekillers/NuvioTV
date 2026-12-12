@@ -82,8 +82,26 @@ internal fun HomeViewModel.loadDisabledHomeCatalogPreferencePipeline() {
     viewModelScope.launch {
         layoutPreferenceDataStore.disabledHomeCatalogKeys.collectLatest { keys ->
             val newKeys = keys.toSet()
-            if (newKeys == disabledHomeCatalogKeys) return@collectLatest
+            if (newKeys == disabledHomeCatalogKeys) {
+                disabledHomeCatalogKeysReady.complete(Unit)
+                return@collectLatest
+            }
             disabledHomeCatalogKeys = newKeys
+            disabledHomeCatalogKeysReady.complete(Unit)
+            // Rows already on screen that are now hidden (e.g. hidden rows synced from the phone
+            // after Home started loading) are taken off; before, they stayed until a restart.
+            synchronized(catalogStateLock) {
+                val hiddenKeys = catalogsMap.filterValues { row ->
+                    isCatalogDisabled(
+                        addonBaseUrl = row.addonBaseUrl,
+                        addonId = row.addonId,
+                        type = row.apiType,
+                        catalogId = row.catalogId,
+                        catalogName = row.catalogName
+                    )
+                }.keys.toList()
+                hiddenKeys.forEach { catalogsMap.remove(it) }
+            }
             rebuildCatalogOrder(addonsCache)
             if (addonsCache.isNotEmpty()) {
                 loadAllCatalogsPipeline(addonsCache)
@@ -144,6 +162,8 @@ internal suspend fun HomeViewModel.loadAllCatalogsPipeline(
     addons: List<Addon>,
     forceReload: Boolean = false
 ) {
+    // Never load before the saved hidden rows are known (otherwise hidden rows show up first).
+    kotlinx.coroutines.withTimeoutOrNull(4_000L) { disabledHomeCatalogKeysReady.await() }
     val signature = buildHomeCatalogLoadSignature(addons)
     val hasActiveLoads = synchronized(activeCatalogLoadJobs) { activeCatalogLoadJobs.any { it.isActive } }
     if (!forceReload &&
@@ -602,11 +622,26 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             val custom = titlesSnapshot[key]
             if (!custom.isNullOrBlank()) row.copy(catalogName = custom) else row
         }
-        val orderedRows = if (hideUnreleased) {
+        val releasedRows = if (hideUnreleased) {
             val today = LocalDate.now()
             rawRows.map { it.filterReleasedItems(today) }
         } else {
             rawRows
+        }
+        // Nuvio KE port: the active profile's content filters and rating limit.
+        val contentFilter = com.nuvio.tv.core.contentfilter.ContentFilterManager.instance
+            ?.takeIf { it.active.value != null }
+        val filteredRows = if (contentFilter != null) {
+            releasedRows.map(contentFilter::filterRow)
+        } else {
+            releasedRows
+        }
+        // Nuvio KE port (Scout): the profile's "Picked for you" row, second on Home.
+        val scoutRow = com.nuvio.tv.core.scout.ScoutHomeRow.instance?.row()
+        val orderedRows = if (scoutRow != null && filteredRows.none { it.addonId == scoutRow.addonId }) {
+            filteredRows.toMutableList().apply { add(minOf(1, size), scoutRow) }
+        } else {
+            filteredRows
         }
         val selectedHeroCatalogSet = heroCatalogKeys.toSet()
         val orderedKeySet = orderedKeys.toSet()
@@ -621,12 +656,12 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             val heroOnlyRows = selectedHeroCatalogSet
                 .filter { it !in orderedKeySet }
                 .mapNotNull { catalogSnapshot[it] }
-            val heroOnlyFiltered = if (hideUnreleased) {
+            val heroOnlyFiltered = (if (hideUnreleased) {
                 val today = LocalDate.now()
                 heroOnlyRows.map { it.filterReleasedItems(today) }
             } else {
                 heroOnlyRows
-            }
+            }).let { rows -> if (contentFilter != null) rows.map(contentFilter::filterRow) else rows }
             fromOrdered + heroOnlyFiltered
         } else {
             emptyList()
@@ -675,12 +710,12 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             val nonOrderedRows = catalogSnapshot.keys
                 .filter { it !in orderedKeySet }
                 .mapNotNull { catalogSnapshot[it] }
-            if (hideUnreleased) {
+            (if (hideUnreleased) {
                 val today = LocalDate.now()
                 nonOrderedRows.map { it.filterReleasedItems(today) }
             } else {
                 nonOrderedRows
-            }
+            }).let { rows -> if (contentFilter != null) rows.map(contentFilter::filterRow) else rows }
         }
         val fallbackHeroItemsWithArtwork = slotShuffled(
             allHeroFallbackRows, { it.hasHeroArtwork() }, currentHeroOrder

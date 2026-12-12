@@ -30,6 +30,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Hard ceiling for next-episode stream search to prevent hanging forever. */
 private const val NEXT_EPISODE_HARD_TIMEOUT_MS = 120_000L
+/** Seconds the "next episode" card counts down before it starts the next episode. */
+private const val NEXT_EPISODE_COUNTDOWN_SECONDS = 10
 private const val CLOUD_LIBRARY_AUTO_NEXT_TIMEOUT_MS = 65_000L
 
 /**
@@ -1748,7 +1750,14 @@ internal fun PlayerRuntimeController.preloadNextEpisodeSources() {
             videoId = nextVideo.id,
             season = nextVideo.season,
             episode = nextVideo.episode
-        ).collect { /* results cached by StreamSearchSessionCache */ }
+        ).collect { result ->
+            // Results are kept by StreamSearchSessionCache; also test the links so the best
+            // working ones are known before the episode ends.
+            if (result is NetworkResult.Success) {
+                val streams = result.data.flatMap { it.streams }
+                if (streams.isNotEmpty()) com.nuvio.tv.ui.screens.stream.VodLinkChecker.check(streams)
+            }
+        }
     }
 }
 
@@ -1765,6 +1774,8 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
     }
     val nextVideo = nextEpisodeVideo ?: return
     val type = contentType ?: return
+    // Links found ahead of time are reused (the search is kept for 15 minutes) instead of searched again.
+    val preloaded = nextEpisodePreloadTriggered
     nextEpisodePreloadTriggered = false
 
     val state = _uiState.value
@@ -1818,7 +1829,7 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                         postPlayDismissedForCurrentEpisode = true,
                     )
                 }
-                showEpisodeStreamPicker(video = nextVideo, forceRefresh = true)
+                showEpisodeStreamPicker(video = nextVideo, forceRefresh = !preloaded)
                 return@launch
             }
 
@@ -1916,9 +1927,18 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                     when (result) {
                         is NetworkResult.Success -> {
                             lastSuccessData = result.data
+                            if (effectiveMode == StreamAutoPlayMode.BEST_TESTED) {
+                                com.nuvio.tv.core.player.BestLinkPicker.viewing = nextVideo.id to title
+                                com.nuvio.tv.ui.screens.stream.VodLinkChecker.preferFullHd = true
+                                com.nuvio.tv.ui.screens.stream.VodLinkChecker.check(result.data.flatMap { it.streams })
+                            }
                             if (!autoSelectTriggered) {
                                 val candidate = when {
-                                    timeoutElapsed -> trySelectStream(result.data)
+                                    // Best tested link: only a clearly good tested 1080p link before every source answered.
+                                    timeoutElapsed -> trySelectStream(result.data)?.takeIf {
+                                        effectiveMode != StreamAutoPlayMode.BEST_TESTED ||
+                                            com.nuvio.tv.core.player.BestLinkPicker.isStrong(it)
+                                    }
                                     playerSettings.streamAutoPlayPreferBingeGroupForNextEpisode ->
                                         tryBingeGroupOnly(result.data)
                                     else -> null
@@ -1933,7 +1953,23 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
                 // Every addon has responded: take whatever matched, then settle so
                 // the waiting code below resumes even if nothing was selected.
                 if (!autoSelectTriggered) {
-                    lastSuccessData?.let { data -> trySelectStream(data)?.let { recordSelection(it) } }
+                    lastSuccessData?.let { data ->
+                        // Best tested link: give the background link tests up to 12 s to finish.
+                        if (effectiveMode == StreamAutoPlayMode.BEST_TESTED) {
+                            var waited = 0L
+                            while (waited < 12_000L) {
+                                val pick = trySelectStream(data)
+                                if (pick != null && com.nuvio.tv.core.player.BestLinkPicker.isStrong(pick)) break
+                                if (waited >= 1_000L && !com.nuvio.tv.ui.screens.stream.VodLinkChecker.isBusy()) break
+                                delay(400)
+                                waited += 400
+                            }
+                        }
+                        (trySelectStream(data) ?: if (effectiveMode == StreamAutoPlayMode.BEST_TESTED) {
+                            // Nothing met the picker's rules but links passed the test: play the top working one.
+                            com.nuvio.tv.core.player.StreamAutoPlaySelector.topWorkingFallback(data.flatMap { it.streams })
+                        } else null)?.let { recordSelection(it) }
+                    }
                 }
                 searchSettled.complete(Unit)
             }
@@ -1979,7 +2015,9 @@ internal fun PlayerRuntimeController.playNextEpisode(userInitiated: Boolean = fa
             }
             if (streamToPlay != null) {
                 val sourceName = (streamToPlay.name?.takeIf { it.isNotBlank() } ?: streamToPlay.addonName).trim()
-                for (remaining in 3 downTo 1) {
+                // Kable Killers: 10 s (was 3) so the last scene and the start of the credits aren't cut off;
+                // "Play now" on the card still starts it straight away.
+                for (remaining in NEXT_EPISODE_COUNTDOWN_SECONDS downTo 1) {
                     _uiState.update { current ->
                         val episodeForMode = current.nextEpisode ?: nextInfo
                         current.copy(

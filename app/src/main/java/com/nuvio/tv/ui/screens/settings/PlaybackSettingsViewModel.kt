@@ -473,6 +473,10 @@ class PlaybackSettingsViewModel @Inject constructor(
         playerSettingsDataStore.setStreamAutoPlayMode(mode)
     }
 
+    suspend fun setMergeAllSources(enabled: Boolean) {
+        playerSettingsDataStore.setMergeAllSources(enabled)
+    }
+
     suspend fun setStreamAutoPlaySource(source: StreamAutoPlaySource) {
         playerSettingsDataStore.setStreamAutoPlaySource(source)
     }
@@ -523,6 +527,14 @@ class PlaybackSettingsViewModel @Inject constructor(
 
     suspend fun setStillWatchingEnabled(enabled: Boolean) {
         playerSettingsDataStore.setStillWatchingEnabled(enabled)
+    }
+
+    suspend fun setSubtitlesWhenMuted(enabled: Boolean) {
+        playerSettingsDataStore.setSubtitlesWhenMuted(enabled)
+    }
+
+    suspend fun setResumeRewindSeconds(seconds: Int) {
+        playerSettingsDataStore.setResumeRewindSeconds(seconds)
     }
 
     suspend fun setStillWatchingEpisodeThreshold(threshold: Int) {

@@ -181,11 +181,9 @@ internal fun ModernSidebarBlurPanel(
                     .offset(y = NuvioTheme.spacing.md),
                 contentAlignment = Alignment.Center
             ) {
-                BrandWordmark(
+                com.nuvio.tv.ui.components.BrandIcon(
                     contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier
-                        .fillMaxWidth(0.72f)
-                        .height(36.dp),
+                    size = 44.dp,
                     alpha = sidebarLabelAlpha
                 )
             }

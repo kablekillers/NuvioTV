@@ -37767,3 +37767,14 @@ Lretrofit2/http/DELETE;
 Lretrofit2/http/GET;
 Lretrofit2/http/Path;
 Lretrofit2/http/Url;
+# Kable Killers screens added after the profile was recorded: compile them ahead of time too.
+HSPLcom/nuvio/tv/livetv/**->**(**)**
+Lcom/nuvio/tv/livetv/**;
+HSPLcom/nuvio/tv/ui/screens/sports/**->**(**)**
+Lcom/nuvio/tv/ui/screens/sports/**;
+HSPLcom/nuvio/tv/music/**->**(**)**
+Lcom/nuvio/tv/music/**;
+HSPLcom/nuvio/tv/ui/screens/stream/**->**(**)**
+Lcom/nuvio/tv/ui/screens/stream/**;
+HSPLcom/nuvio/tv/ui/screens/music/**->**(**)**
+Lcom/nuvio/tv/ui/screens/music/**;

@@ -116,7 +116,7 @@ internal fun DiscoverSection(
     val filterFocusRequester = remember { FocusRequester() }
     var gridHasFocus by remember { mutableStateOf(false) }
 
-    androidx.activity.compose.BackHandler(enabled = gridHasFocus) {
+    com.nuvio.tv.ui.util.BackHandler(enabled = gridHasFocus) {
         try { filterFocusRequester.requestFocus() } catch (_: Exception) {}
     }
 

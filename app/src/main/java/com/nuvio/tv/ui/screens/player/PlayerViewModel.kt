@@ -285,6 +285,9 @@ class PlayerViewModel @Inject constructor(
         controller.startInitialPlaybackIfNeeded()
     }
 
+    /** Hold Down on the remote: subtitles on/off. */
+    fun toggleSubtitlesByHold() = controller.toggleSubtitlesByHold()
+
     fun onEvent(event: PlayerEvent) {
         when (event) {
             PlayerEvent.OnShowPartyPanel -> controller.showPartyPanel()
