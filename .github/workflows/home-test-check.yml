@@ -1,0 +1,37 @@
+name: Full test check (temporary)
+on:
+  push:
+    branches: [ci/home-test-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [3095251af18de8b02dfa19ed0cb9761fe194ff83, fix/tv-1.1.31-device-load]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Prepare
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties; else touch local.properties; fi
+          echo "CI_USE_DEBUG_SIGNING=true" >> "$GITHUB_ENV"
+      - name: Full unit tests
+        run: bash ./gradlew :app:testFullReleaseUnitTest --continue --no-daemon -q || echo "SUITE FAILED"
+      - name: Show failures
+        if: always()
+        run: |
+          grep -l "<failure" -r app/build/test-results | while read f; do echo "== $f"; grep -A25 "<failure" "$f" | head -40; done
+          echo "FAILURE FILES: $(grep -l '<failure' -r app/build/test-results | wc -l)"
+      - name: Remove secrets
+        if: always()
+        run: rm -f local.properties
