@@ -52,27 +52,15 @@ object TrailerPreviewSettings {
     fun load(context: Context) {
         if (loaded) return
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _enabled.value = prefs.getBoolean(enabledKey(context), defaultOn(context))
+        _enabled.value = prefs.getBoolean("enabled", true)
         _delaySeconds.value = prefs.getInt("delay_s", DEFAULT_DELAY_S).coerceIn(MIN_DELAY_S, MAX_DELAY_S)
         loaded = true
     }
 
     fun setEnabled(context: Context, on: Boolean) {
         _enabled.value = on
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(enabledKey(context), on).apply()
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
     }
-
-    /**
-     * 2 GB boxes (onn 4K, Fire TV Sticks) start with previews off: a second video growing out of
-     * the poster over the menus is the heaviest drawing the app does outside the player, and on
-     * the onn it froze the graphics chip ("stuck fence, GPU hang"). Turning it on in Settings
-     * still works there; it's kept under its own name so the old "on" from before this change
-     * doesn't count as a choice.
-     */
-    private fun defaultOn(context: Context) = !com.nuvio.tv.core.performance.DeviceClass.isLowMemory(context)
-
-    private fun enabledKey(context: Context) =
-        if (com.nuvio.tv.core.performance.DeviceClass.isLowMemory(context)) "enabled_low_memory" else "enabled"
 
     fun setDelaySeconds(context: Context, seconds: Int) {
         val value = seconds.coerceIn(MIN_DELAY_S, MAX_DELAY_S)

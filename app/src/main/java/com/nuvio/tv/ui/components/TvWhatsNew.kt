@@ -60,7 +60,6 @@ internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
         "1.1.31" to listOf(
             "Fewer freezes and closes on onn 4K and Fire TV Sticks: the app uses less memory and goes quiet when you leave it.",
-            "On 2 GB boxes, trailers that play inside a focused poster now start off (turn them back on in Settings if you like them).",
         ),
         "1.1.30" to listOf(
             "Voice typing in Search and Music search keeps every word you say (it only kept the first word).",
