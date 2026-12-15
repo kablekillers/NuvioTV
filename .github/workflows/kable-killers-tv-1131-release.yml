@@ -53,8 +53,12 @@ jobs:
             echo "NUVIO_RELEASE_STORE_PASSWORD=$TV_STORE_PASSWORD"
             echo "CI_USE_DEBUG_SIGNING=false"
           } >> "$GITHUB_ENV"
-      - name: Test and build signed candidate
-        run: bash ./gradlew :app:testFullReleaseUnitTest :app:assembleFullRelease --stacktrace --no-daemon
+      # Tests run on their own first: run alongside the signed build, the machine is busy enough
+      # that a timing-sensitive Home test fails (it passes every time on its own).
+      - name: Run all unit tests
+        run: bash ./gradlew :app:testFullReleaseUnitTest --stacktrace --no-daemon
+      - name: Build signed candidate
+        run: bash ./gradlew :app:assembleFullRelease --stacktrace --no-daemon
       - name: Verify upgrade-compatible package and signing certificate
         run: |
           set -euo pipefail
