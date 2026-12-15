@@ -96,14 +96,16 @@ class HomeEnrichmentRepositoryBoundaryTest {
         assertTrue("the resolved item should now be cached", itemId in viewModel.prefetchedExternalMetaIds)
     }
 
-    private suspend fun awaitCondition(timeoutMs: Long = 5_000, condition: () -> Boolean) {
+    // Generous waits: in the full release run (2,000+ tests on a busy machine) 5 s wasn't
+    // always enough for the lookup job to get scheduled, though the test passes alone.
+    private suspend fun awaitCondition(timeoutMs: Long = 20_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (!condition() && System.currentTimeMillis() < deadline) kotlinx.coroutines.delay(25)
     }
 
     private suspend fun focusAndSettle(viewModel: HomeViewModel, item: MetaPreview) {
         viewModel.onItemFocusPipeline(item)
-        withTimeout(5_000) { checkNotNull(viewModel.tmdbEnrichFocusJob).join() }
+        withTimeout(20_000) { checkNotNull(viewModel.tmdbEnrichFocusJob).join() }
     }
 
     private fun realRepository(api: AddonApi): MetaRepositoryImpl {
