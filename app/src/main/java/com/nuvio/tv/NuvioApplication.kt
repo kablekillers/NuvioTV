@@ -117,6 +117,21 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         LocaleCache.localeTag = tag ?: ""
     }
 
+    /**
+     * The app left the screen: let go of pictures held in memory (they come back from the disk
+     * cache), so Android is less likely to close the app while it waits in the background and the
+     * app comes back where it was more often.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
+        runCatching {
+            val cache = SingletonImageLoader.get(this).memoryCache ?: return@runCatching
+            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) cache.clear()
+            else cache.trimToSize(cache.maxSize / 4)
+        }
+    }
+
     override fun newImageLoader(context: android.content.Context): ImageLoader {
         val imageOkHttpClient by lazy {
             val imageDispatcher = okhttp3.Dispatcher().apply {
@@ -148,10 +163,15 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(this)
             .components {
                 add(CustomPosterFallbackInterceptor())
-                if (Build.VERSION.SDK_INT >= 28) {
-                    add(AnimatedImageDecoder.Factory())
-                } else {
-                    add(GifDecoder.Factory())
+                // 2 GB boxes (onn 4K, Fire TV Sticks): moving pictures (GIF/WebP logos) show
+                // their first frame. Animating them keeps every frame in memory and keeps the
+                // graphics chip drawing nonstop, which these boxes can't spare.
+                if (!com.nuvio.tv.core.performance.DeviceClass.isLowMemory(this@NuvioApplication)) {
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        add(AnimatedImageDecoder.Factory())
+                    } else {
+                        add(GifDecoder.Factory())
+                    }
                 }
                 add(SvgDecoder.Factory())
                 add(

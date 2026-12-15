@@ -71,6 +71,7 @@ fun LiveTvReminderHost(navController: NavController) {
         val prefs = entry.liveTvPreferences()
         var loaded = false
         while (true) {
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
             // Load channels in the background once there's a reminder, so Watch can tune in.
             if (!loaded && runCatching { prefs.userState.first().reminders.isNotEmpty() }.getOrDefault(false)) {
                 entry.liveTvRepository().ensureLoaded(updateCheckDelayMs = 20_000)

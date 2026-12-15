@@ -618,6 +618,7 @@ object MusicPlayer {
     }
 
     fun release() {
+        com.nuvio.tv.core.performance.AppForeground.setMusicPlaying(false)
         persistQueue()
         resolutionJob?.cancel()
         prefetchJob?.cancel()
@@ -907,6 +908,7 @@ object MusicPlayer {
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(isPlaying = isPlaying) }
+            com.nuvio.tv.core.performance.AppForeground.setMusicPlaying(isPlaying)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -1096,7 +1098,12 @@ object MusicPlayer {
                         _state.update { it.copy(sleepTimerRemainingMs = remaining) }
                     }
                 }
-                delay(if (fastProgress) 200L else 500L)
+                // Nothing playing, no sleep timer and the app in the background: check only every
+                // few seconds, so the paused player doesn't keep waking the app (Android 14 closes
+                // background apps that keep working).
+                val idleInBackground = (p == null || !p.isPlaying) && sleepTimerEndsAt == null &&
+                    !com.nuvio.tv.core.performance.AppForeground.visible.value
+                delay(if (idleInBackground) 5_000L else if (fastProgress) 200L else 500L)
             }
         }
     }

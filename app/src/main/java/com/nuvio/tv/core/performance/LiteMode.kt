@@ -15,13 +15,13 @@ import javax.inject.Singleton
 /**
  * Lite mode for older Fire Sticks: one switch that turns off background trailers, moving and
  * expanding backdrops, the big full-screen hero backdrop, sidebar blur, card depth effects, the
- * start-up splash and smooth focus scrolling, and turns on fast left/right
+ * start-up splash, smooth focus scrolling and the trailer that plays in a focused card, and turns on fast left/right
  * navigation. Turning it off puts every one of those back the way it was.
  * Per profile, like the settings it changes.
  */
 @Singleton
 class LiteModeController @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val profileManager: ProfileManager,
     private val layout: LayoutPreferenceDataStore,
     private val trailers: TrailerSettingsDataStore,
@@ -33,6 +33,11 @@ class LiteModeController @Inject constructor(
     private fun profileKey() = "p" + profileManager.activeProfileId.value
 
     fun isOn(): Boolean = prefs.getBoolean(profileKey() + "_on", false)
+
+    private fun cardPreviewOn(): Boolean {
+        com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.load(context)
+        return com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.enabled.value
+    }
 
     /** Re-reads the switch for the profile now in use. */
     fun refresh() { _enabled.value = isOn() }
@@ -52,6 +57,7 @@ class LiteModeController @Inject constructor(
                 .putBoolean("${p}_splash", layout.startupSplashEnabled.first())
                 .putBoolean("${p}_smoothScroll", layout.smoothBringIntoViewEnabled.first())
                 .putBoolean("${p}_fastNav", layout.fastHorizontalNavigationEnabled.first())
+                .putBoolean("${p}_cardPreview", cardPreviewOn())
                 .putBoolean("${p}_on", true)
                 .commit()
             trailers.setEnabled(false)
@@ -63,6 +69,7 @@ class LiteModeController @Inject constructor(
             layout.setStartupSplashEnabled(false)
             layout.setSmoothBringIntoViewEnabled(false)
             layout.setFastHorizontalNavigationEnabled(true)
+            com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.setEnabled(context, false)
         } else {
             trailers.setEnabled(prefs.getBoolean("${p}_trailers", true))
             layout.setFocusedPosterBackdropExpandEnabled(prefs.getBoolean("${p}_expand", true))
@@ -73,6 +80,9 @@ class LiteModeController @Inject constructor(
             layout.setStartupSplashEnabled(prefs.getBoolean("${p}_splash", true))
             layout.setSmoothBringIntoViewEnabled(prefs.getBoolean("${p}_smoothScroll", true))
             layout.setFastHorizontalNavigationEnabled(prefs.getBoolean("${p}_fastNav", false))
+            if (prefs.contains("${p}_cardPreview")) {
+                com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewSettings.setEnabled(context, prefs.getBoolean("${p}_cardPreview", true))
+            }
             prefs.edit().putBoolean("${p}_on", false).commit()
         }
         refresh()

@@ -191,6 +191,8 @@ class LiveTvRepository @Inject constructor(
             // until the box restarted or someone pressed Update now.
             while (true) {
                 delay(STALE_CHECK_MS)
+                // In the background it waits; coming back to the app, the check runs straight away.
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 runCatching { refreshStale() }.onFailure { Log.w(TAG, "Update check failed", it) }
             }
         }

@@ -366,8 +366,13 @@ private fun TvNowPlaying(player: TvMusicPlayerState, onClose: () -> Unit) {
     val track = player.current ?: return
     Box(Modifier.fillMaxSize()) {
         if (!track.artwork.isNullOrBlank()) {
+            // A full-screen 70 dp blur is heavy work for the graphics chip; 2 GB boxes (the onn
+            // froze its GPU) get the artwork dimmed instead.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val lowMemory = remember { com.nuvio.tv.core.performance.DeviceClass.isLowMemory(context) }
             AsyncImage(model = track.artwork, contentDescription = null, contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().blur(70.dp).alpha(0.45f))
+                modifier = if (lowMemory) Modifier.fillMaxSize().alpha(0.22f)
+                else Modifier.fillMaxSize().blur(70.dp).alpha(0.45f))
         }
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.4f)))))
         Row(Modifier.fillMaxSize().padding(64.dp), verticalAlignment = Alignment.CenterVertically) {

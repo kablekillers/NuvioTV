@@ -250,6 +250,7 @@ class LiveTvViewModel @Inject constructor(
             while (true) {
                 // Nothing to keep up to date while a movie or episode plays in Nuvio's player.
                 com.nuvio.tv.livetv.data.BackgroundWork.awaitIdle()
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 _now.value = System.currentTimeMillis()
                 // Keep the hours around now loaded from the guide database as time passes.
                 repository.ensureRange(_now.value - 3 * 3_600_000L, _now.value + 12 * 3_600_000L)

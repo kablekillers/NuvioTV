@@ -117,6 +117,7 @@ class MemberAccessRepository @Inject constructor(
         scope.launch {
             while (true) {
                 delay(MemberAccessStaleAfterMs)
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 refreshIfStale()
             }
         }

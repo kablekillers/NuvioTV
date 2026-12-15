@@ -188,6 +188,8 @@ fun SportsGameAlertsHost() {
         delay(20_000)
         val repository = SportsEventRepository.shared
         while (true) {
+            // Alerts show over the app's screens: in the background there's nobody to show them to.
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
             val prefs = SportsPreferences.state.value
             val leagues = SportsPreferences.favoriteLeagues(prefs)
             var wait = 30 * 60_000L

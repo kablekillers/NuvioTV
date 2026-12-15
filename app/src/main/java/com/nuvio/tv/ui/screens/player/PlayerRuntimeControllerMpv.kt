@@ -225,6 +225,12 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
     // Mark we're in background so onPlayerError can defer recovery to onResume.
     isInBackground = true
 
+    // Android 14 closes background apps that keep receiving system messages ("excessive binder
+    // traffic during cached"): stop listening for volume and audio-device changes until we're back.
+    stopMuteSubtitleWatch()
+    audioRouteWatchPausedForBackground = audioOutputRouteCallback != null
+    unregisterAudioDelayRouteCallback()
+
     // Release the MediaSession so the system doesn't route media commands
     // (play/pause, audio focus) to this player while the app is in the background.
     try {
@@ -258,6 +264,11 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
 
 internal fun PlayerRuntimeController.resumeForLifecycle() {
     isInBackground = false
+    startMuteSubtitleWatch()
+    if (audioRouteWatchPausedForBackground) {
+        audioRouteWatchPausedForBackground = false
+        registerAudioDelayRouteCallback()
+    }
 
     // If the codec crashed while in background, the player was released to free
     // resources. Rebuild it now with the saved position so the user comes back

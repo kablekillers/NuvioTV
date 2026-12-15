@@ -88,6 +88,7 @@ class SportsViewModel @Inject constructor(
         viewModelScope.launch {
             while (true) {
                 delay(15_000)
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 _now.value = System.currentTimeMillis()
             }
         }

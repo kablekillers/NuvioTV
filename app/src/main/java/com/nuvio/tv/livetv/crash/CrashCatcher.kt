@@ -51,6 +51,9 @@ object CrashCatcher {
     fun install(context: Context) {
         val app = context.applicationContext
         appContext = app
+        // Knows when the app is on screen, and leaves Android a note of the screen in use so a
+        // report about Android closing the app can say where it was.
+        (app as? Application)?.let { com.nuvio.tv.core.performance.AppForeground.install(it) }
         // Reports from last time (freeze, or Android closing the app) are put together off the
         // main thread and saved. Nothing pops up: the report waits in Settings › Live TV ›
         // Help › Crash report, for when someone is asked to send it.
@@ -360,6 +363,16 @@ object CrashCatcher {
         // First start with this feature: only remember where we are.
         if (seenAt == 0L || last.timestamp <= seenAt) return null
         val selfKillAt = prefs.getLong(KEY_SELF_KILL, 0L)
+        val note = com.nuvio.tv.core.performance.AppForeground.parseSummary(
+            runCatching { last.processStateSummary }.getOrNull()
+        )
+        val musicWasPlaying = note["music"] == "1"
+        // Cleared out of memory while sitting in the background with nothing playing: normal on
+        // 2 GB boxes (Android does it to every app), not a problem to report.
+        val inBackground = last.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE
+        if (inBackground && !musicWasPlaying &&
+            (last.reason == ApplicationExitInfo.REASON_LOW_MEMORY || last.reason == ApplicationExitInfo.REASON_SIGNALED)
+        ) return null
         val reason = when (last.reason) {
             ApplicationExitInfo.REASON_ANR -> "FROZE (Android closed it for not responding)"
             ApplicationExitInfo.REASON_CRASH_NATIVE -> "CRASHED IN NATIVE CODE (video decoder, graphics or a library)"
@@ -379,7 +392,13 @@ object CrashCatcher {
             appendLine("APP $reason")
             appendLine("When: ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date(last.timestamp))}")
             last.description?.takeIf { it.isNotBlank() }?.let { appendLine("Android says: $it") }
-            appendLine("Was ${if (last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) "on screen" else "in the background"}")
+            appendLine("Was ${when {
+                last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> "on screen"
+                last.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> "in the background, playing"
+                else -> "in the background"
+            }}")
+            note["screen"]?.takeIf { it.isNotBlank() }?.let { appendLine("Screen: $it") }
+            if (musicWasPlaying) appendLine("Music was playing")
             appendLine("App memory: ${last.pss / 1024} MB used, ${last.rss / 1024} MB total")
             runCatching {
                 val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
@@ -391,26 +410,35 @@ object CrashCatcher {
                     appendLine("Main thread was stuck at:")
                     append(stuck)
                 }
+                // A graphics freeze ("stuck fence", "GPU hang") shows in the drawing thread, not main.
+                val render = runCatching { threadFromAnr(last, "\"RenderThread\"", 20) }.getOrNull()
+                if (!render.isNullOrBlank()) {
+                    appendLine("Drawing thread (RenderThread):")
+                    append(render)
+                }
             }
         }.trimEnd()
     }
 
     /** The main thread's part of Android's freeze (ANR) report. */
-    private fun mainThreadFromAnr(info: ApplicationExitInfo): String? {
+    private fun mainThreadFromAnr(info: ApplicationExitInfo): String? = threadFromAnr(info, "\"main\"", 40)
+
+    /** One thread's part of Android's freeze (ANR) report: the thread whose line starts with [head]. */
+    private fun threadFromAnr(info: ApplicationExitInfo, head: String, maxLines: Int): String? {
         val text = info.traceInputStream?.bufferedReader()?.use { r ->
             val out = StringBuilder()
-            var inMain = false
+            var inThread = false
             var lines = 0
             while (true) {
                 val line = r.readLine() ?: break
-                if (!inMain && line.startsWith("\"main\"")) inMain = true
-                if (inMain) {
+                if (!inThread && line.startsWith(head)) inThread = true
+                if (inThread) {
                     if (line.isBlank() && lines > 0) break
                     // Keep the stack lines ("at ...") and lock lines, they're what matter.
                     val t = line.trim()
                     if (t.startsWith("at ") || t.startsWith("- ") || t.startsWith("native:") || lines == 0) {
                         out.appendLine("    $t")
-                        if (++lines >= 40) break
+                        if (++lines >= maxLines) break
                     }
                 }
             }
@@ -445,6 +473,15 @@ object CrashCatcher {
                 // The whole app was paused (in the background, device asleep): start over.
                 if (now - lastLoop > 3_000) { answeredAt.set(now); askedAt = 0L }
                 lastLoop = now
+                // Nothing on screen: nobody can see a freeze, and waking the app twice a second
+                // in the background is what gets it closed on Android 14. Check again in 2 s.
+                if (!com.nuvio.tv.core.performance.AppForeground.visible.value) {
+                    if (written) { runCatching { File(app.filesDir, FREEZE_FILE).delete() }; written = false }
+                    askedAt = 0L
+                    try { Thread.sleep(2_000) } catch (_: InterruptedException) { return@Thread }
+                    lastLoop = SystemClock.uptimeMillis()
+                    continue
+                }
                 if (askedAt == 0L || answeredAt.get() >= askedAt) {
                     if (written) { runCatching { File(app.filesDir, FREEZE_FILE).delete() }; written = false }
                     ownLines.clear(); samples.clear(); looks = 0; nextLookAt = 0L; lastWriteAt = 0L

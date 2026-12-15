@@ -108,6 +108,7 @@ fun TvMessageBoardHost() {
     LaunchedEffect(Unit) {
         delay(4_000)
         while (true) {
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
             if (showing.isEmpty()) {
                 val dismissed = TvMessageBoard.dismissed(context)
                 val fresh = runCatching { TvMessageBoard.fetch() }.getOrDefault(emptyList()).filter { it.id !in dismissed }

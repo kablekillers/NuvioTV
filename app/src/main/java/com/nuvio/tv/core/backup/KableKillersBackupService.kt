@@ -148,6 +148,7 @@ class KableKillersBackupService @Inject constructor(
         loopsStarted = true
         scope.launch {
             while (true) {
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 if (backupIsSourceOfTruth()) {
                     runCatching { followBackup() }.onFailure { Log.w(TAG, "Following the backup failed: ${it.message}") }
                 }
@@ -159,6 +160,7 @@ class KableKillersBackupService @Inject constructor(
         scope.launch {
             delay(10_000)
             while (true) {
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 runCatching { syncVpnFromPool() }.onFailure { Log.w(TAG, "VPN pool check failed: ${it.message}") }
                 delay(VPN_CHECK_INTERVAL_MS)
             }
@@ -166,6 +168,8 @@ class KableKillersBackupService @Inject constructor(
         scope.launch {
             while (true) {
                 delay(SEND_CHECK_INTERVAL_MS)
+                // Profile 1 is only changed from a screen; nothing to send while the app is away.
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 if (backupIsSourceOfTruth() && canChangeProfileOne()) {
                     runCatching { sendProfileOneIfChanged() }.onFailure { Log.w(TAG, "Sending Profile 1 to the backup failed: ${it.message}") }
                 }

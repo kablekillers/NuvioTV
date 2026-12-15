@@ -130,6 +130,7 @@ class StartupSyncService @Inject constructor(
         periodicSurfacePullJob = scope.launch {
             while (true) {
                 delay(PERIODIC_SURFACE_PULL_INTERVAL_MS)
+                com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                 scheduleActivityPull(reason = "periodic")
             }
         }

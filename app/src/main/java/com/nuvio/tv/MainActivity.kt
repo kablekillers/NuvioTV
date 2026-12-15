@@ -1069,6 +1069,8 @@ open class MainActivity : ComponentActivity() {
 
                     val view = LocalView.current
                     LaunchedEffect(currentRoute) {
+                        // Crash reports name the screen in use (kept by Android if it closes the app).
+                        com.nuvio.tv.core.performance.AppForeground.setScreen(currentRoute)
                         val holder = PerformanceMetricsState.getHolderForHierarchy(view)
                         if (currentRoute != null) {
                             holder.state?.putState("Screen", currentRoute)
