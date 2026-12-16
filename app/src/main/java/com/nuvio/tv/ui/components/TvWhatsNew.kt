@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.32" to listOf(
+            "Fewer closes on onn 4K and Fire TV Sticks: trailer lookups, link tests and add-on retries now stop while the app is in the background.",
+        ),
         "1.1.31" to listOf(
             "Fewer freezes and closes on onn 4K and Fire TV Sticks: the app uses less memory and goes quiet when you leave it.",
         ),
