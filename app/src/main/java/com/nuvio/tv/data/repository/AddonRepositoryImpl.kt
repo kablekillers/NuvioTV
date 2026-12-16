@@ -318,6 +318,8 @@ class AddonRepositoryImpl(
                     if (missing.isNotEmpty()) {
                         for (wait in MANIFEST_RETRY_DELAYS_MS) {
                             delay(wait)
+                            // Not while the app is in the background (Android 14 closes busy cached apps).
+                            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
                             awaitInternet(15_000L)
                             val anyFetched = coroutineScope {
                                 missing.map { url ->

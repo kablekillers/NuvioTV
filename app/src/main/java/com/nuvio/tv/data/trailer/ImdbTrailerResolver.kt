@@ -14,6 +14,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -99,6 +103,31 @@ class ImdbTrailerResolver @Inject constructor(
             Log.w(TAG, "resolve called with non-imdb id: $imdbId")
             return null
         }
+        // Kable Killers: the IMDb page loads in a hidden WebView, which keeps a separate web
+        // process busy. Android 14 closes apps that stay this busy in the background ("excessive
+        // binder traffic during cached"; onn 4K, on the detail page), so the lookup never starts
+        // in the background and stops when the app leaves the screen (the trailer then comes
+        // from YouTube or the next visit).
+        if (!com.nuvio.tv.core.performance.AppForeground.visible.value) return null
+        return kotlinx.coroutines.coroutineScope {
+            val work = async { resolveAttempts(imdbId) }
+            val watcher = launch {
+                com.nuvio.tv.core.performance.AppForeground.visible.first { !it }
+                Log.i(TAG, "[$imdbId] app left the screen: IMDb lookup stopped")
+                work.cancel()
+            }
+            try {
+                work.await()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (!isActive) throw e
+                null
+            } finally {
+                watcher.cancel()
+            }
+        }
+    }
+
+    private suspend fun resolveAttempts(imdbId: String): TrailerPlaybackSource? {
         repeat(LOAD_ATTEMPTS) { attempt ->
             val flag = NetFlag()
             val result = withTimeoutOrNull(TITLE_BUDGET_MS) {

@@ -159,6 +159,8 @@ internal object VodLinkChecker {
 
     private suspend fun drain() {
         while (true) {
+            // Link tests are for the screen in front of the viewer: they wait in the background.
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
             val batch = synchronized(lock) {
                 if (pending.isEmpty()) { worker = null; return }
                 pending.entries.sortedByDescending { it.value.third }.take(BATCH)
