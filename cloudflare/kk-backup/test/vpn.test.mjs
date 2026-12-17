@@ -102,3 +102,54 @@ test("taking a config back or blocking a device frees it for someone else", asyn
   assert.match(html, /Built-in VPN/);
   assert.doesNotMatch(html, /privkey1/, "private keys are never shown on the owner page");
 });
+
+const DAY = 86400;
+const age = (env, id, days) => env.DB.sqlite.prepare("UPDATE devices SET last_seen_at = ? WHERE id = ?")
+  .run(Math.floor(Date.now() / 1000) - days * DAY, id);
+
+test("a wiped stick's old config goes back to the pool after 30 days unseen", async () => {
+  const env = setup();
+  await upload(env, `${conf(1)}\n${conf(2)}`);
+  const old = await device(env, "tv-oldoldold");
+  const live = await device(env, "tv-livelive1");
+  const oldConfig = (await (await claim(env, old)).json()).config_id;
+  await claim(env, live);
+  age(env, old.id, 31);
+  age(env, live.id, 29);
+  const fresh = await device(env, "tv-newnewnew");
+  assert.equal((await (await claim(env, fresh)).json()).config_id, oldConfig, "new device gets the gone device's config");
+  const still = await (await claim(env, live)).json();
+  assert.ok(still.config_id, "a device seen within 30 days keeps its config");
+});
+
+test("when the pool is empty, a new device takes the config idle longest (7+ days)", async () => {
+  const env = setup();
+  await upload(env, `${conf(1)}\n${conf(2)}`);
+  const a = await device(env, "tv-aaaaaaaa");
+  const b = await device(env, "tv-bbbbbbbb");
+  await claim(env, a);
+  const bConfig = (await (await claim(env, b)).json()).config_id;
+  age(env, a.id, 3);
+  const c = await device(env, "tv-cccccccc");
+  assert.equal((await claim(env, c)).status, 404, "nobody idle 7+ days: nothing taken");
+  age(env, b.id, 9);
+  assert.equal((await (await claim(env, c)).json()).config_id, bConfig);
+  assert.ok((await (await claim(env, a)).json()).config_id, "recently seen device untouched");
+});
+
+test("owner page shows last seen and can take back idle configs", async () => {
+  const env = setup();
+  await upload(env, `${conf(1)}\n${conf(2)}`);
+  const a = await device(env, "tv-aaaaaaaa");
+  const b = await device(env, "tv-bbbbbbbb");
+  await claim(env, a);
+  await claim(env, b);
+  age(env, a.id, 10);
+  let html = await (await worker.fetch(new Request("https://kk-backup.test/admin", { headers: AUTH }), env)).text();
+  assert.match(html, /Last seen/);
+  assert.match(html, /<strong>1<\/strong> config is held by devices not seen in 7\+ days/);
+  assert.equal((await action(env, { action: "vpn-release-idle" })).status, 303);
+  html = await (await worker.fetch(new Request("https://kk-backup.test/admin", { headers: AUTH }), env)).text();
+  assert.match(html, /<strong>1<\/strong> free/);
+  assert.ok((await (await claim(env, b)).json()).config_id);
+});

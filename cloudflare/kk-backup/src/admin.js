@@ -5,12 +5,20 @@ import {
   getCurrent, getSnapshot, listDevices, listSnapshots, makeCurrent, originOf, setDeviceBlocked, setLocked,
 } from "./store.js";
 import { allowedAccounts, hmacHex, isDeviceId, normalizeEmail, now, safeEqual } from "./util.js";
-import { addConfigs, deleteConfig, listConfigs, parseConfigs, releaseConfig, releaseDeviceConfig } from "./vpn.js";
+import {
+  addConfigs, deleteConfig, listConfigs, parseConfigs, RECLAIM_WHEN_EMPTY_SECONDS, releaseConfig, releaseDeviceConfig,
+  releaseStaleConfigs,
+} from "./vpn.js";
 import { deleteReport, getReport, isReportCode, listReports } from "./reports.js";
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
 ));
+
+function lastSeen(seconds, at = now()) {
+  const text = ago(seconds, at);
+  return seconds && at - seconds < RECLAIM_WHEN_EMPTY_SECONDS ? text : `<span class="pill bad">${text}</span>`;
+}
 
 function ago(seconds, at = now()) {
   if (!seconds) return "never";
@@ -171,19 +179,27 @@ async function renderVpn(env, csrf) {
       <textarea name="text" placeholder="[Interface]&#10;PrivateKey = …&#10;&#10;[Peer]&#10;…"></textarea><br>
       <button>Add configs</button>
     </form></div>`;
+  const idle = configs.filter((c) => c.device_id && (!c.last_seen_at || now() - c.last_seen_at >= RECLAIM_WHEN_EMPTY_SECONDS)).length;
+  if (idle) {
+    html += `<div class="card"><div class="row"><div><strong>${idle}</strong> config${idle === 1 ? " is" : "s are"} held by devices not seen in 7+ days
+      (usually a stick that was wiped or reinstalled and came back as a new device).</div>
+      ${actionForm(csrf, { action: "vpn-release-idle" }, "Take those back")}</div></div>`;
+  }
   if (configs.length) {
-    html += `<div class="card"><table><thead><tr><th>Server</th><th>Device</th><th>Given out</th><th></th></tr></thead><tbody>`;
+    html += `<div class="card"><table><thead><tr><th>Server</th><th>Device</th><th>Given out</th><th>Last seen</th><th></th></tr></thead><tbody>`;
     for (const c of configs) {
       const device = c.device_id
         ? `${escapeHtml(c.device_name || c.device_model || "Unnamed device")}<br><span class="muted" style="font-size:12px">${escapeHtml(c.account_email || "")} · ${escapeHtml(c.device_id.slice(0, 8))}</span>`
         : '<span class="pill ok">Free</span>';
       html += `<tr><td>${escapeHtml(c.label || "Unknown server")}<br><span class="muted" style="font-size:12px">#${c.id} · added ${ago(c.created_at)}</span></td>
         <td>${device}</td><td>${c.device_id ? ago(c.assigned_at) : ""}</td>
+        <td>${c.device_id ? lastSeen(c.last_seen_at) : ""}</td>
         <td>${c.device_id ? actionForm(csrf, { action: "vpn-release", id: c.id }, "Take back") : ""}
         ${actionForm(csrf, { action: "vpn-delete", id: c.id }, "Delete", true)}</td></tr>`;
     }
     html += `</tbody></table><p class="muted" style="font-size:13px;margin:8px 0 0">"Take back" frees a config for another device; the old device drops it the next time it opens the app.
-    Blocking a device also takes its config back. Delete a config here if you deleted it in IPVanish.</p></div>`;
+    Blocking a device also takes its config back. Configs on devices not seen for 30 days go back to the pool by themselves,
+    and when the pool runs out a new device takes the one idle longest (7+ days). Delete a config here if you deleted it in IPVanish.</p></div>`;
   }
   return html;
 }
@@ -222,6 +238,8 @@ async function handleAction(request, env, url) {
   if ((action === "block" || action === "unblock") && isDeviceId(deviceId)) {
     await setDeviceBlocked(env.DB, deviceId, action === "block");
     if (action === "block") await releaseDeviceConfig(env.DB, deviceId);
+  } else if (action === "vpn-release-idle") {
+    await releaseStaleConfigs(env.DB, now() - RECLAIM_WHEN_EMPTY_SECONDS);
   } else if (action === "vpn-release" && Number.isInteger(configId)) {
     await releaseConfig(env.DB, configId);
   } else if (action === "report-delete" && isReportCode(String(form.get("code") || ""))) {

@@ -168,6 +168,8 @@ async function handlePinLogin(request, env) {
 async function handleVpnClaim(request, env) {
   const device = await deviceFromRequest(request, env);
   if (!device) return json({ error: "Unknown or blocked device" }, 401);
+  // Claiming counts as checking in, so a device that only asks for its VPN is never mistaken for a gone one.
+  await touchDevice(env.DB, device.id, { country: country(request) });
   const row = await claimConfig(env.DB, device.id);
   if (!row) return json({ error: "No VPN configs are available right now", code: "pool_empty" }, 404);
   return json({ ok: true, config_id: row.id, label: row.label, config: row.config });

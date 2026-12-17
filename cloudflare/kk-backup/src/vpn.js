@@ -46,22 +46,55 @@ export async function addConfigs(db, configs, at = now()) {
   return results.reduce((added, result) => added + (result.meta?.changes ? 1 : 0), 0);
 }
 
+// A device that hasn't checked in for this long is treated as gone (wiped, reinstalled or retired:
+// it comes back under a new device ID), so its config goes back in the pool.
+export const STALE_DEVICE_SECONDS = 30 * 24 * 60 * 60;
+// When the pool is empty, a new device may take the config of one that hasn't checked in this long.
+export const RECLAIM_WHEN_EMPTY_SECONDS = 7 * 24 * 60 * 60;
+
+const assignFree = (db, deviceId, at) => db.prepare(
+  `UPDATE vpn_configs SET device_id = ?, assigned_at = ?
+   WHERE id = (SELECT id FROM vpn_configs WHERE device_id IS NULL ORDER BY id LIMIT 1) AND device_id IS NULL`
+).bind(deviceId, at).run();
+
+/** Frees every config held by a device that hasn't checked in since `before` (or no longer exists). */
+export async function releaseStaleConfigs(db, before) {
+  const result = await db.prepare(
+    `UPDATE vpn_configs SET device_id = NULL, assigned_at = NULL, delivered_at = NULL
+     WHERE device_id IS NOT NULL
+       AND device_id NOT IN (SELECT id FROM devices WHERE last_seen_at >= ? AND revoked_at IS NULL)`
+  ).bind(before).run();
+  return result.meta?.changes ?? 0;
+}
+
 /** The device's config, giving it the next free one if it has none. Null when the pool is empty. */
 export async function claimConfig(db, deviceId, at = now()) {
   let row = await db.prepare(`SELECT * FROM vpn_configs WHERE device_id = ?`).bind(deviceId).first();
   if (!row) {
-    await db.prepare(
-      `UPDATE vpn_configs SET device_id = ?, assigned_at = ?
-       WHERE id = (SELECT id FROM vpn_configs WHERE device_id IS NULL ORDER BY id LIMIT 1) AND device_id IS NULL`
-    ).bind(deviceId, at).run();
+    await releaseStaleConfigs(db, at - STALE_DEVICE_SECONDS);
+    await assignFree(db, deviceId, at);
     row = await db.prepare(`SELECT * FROM vpn_configs WHERE device_id = ?`).bind(deviceId).first();
+  }
+  if (!row) {
+    // Pool empty: take back the config of the device that has been gone longest (7+ days).
+    const freed = await db.prepare(
+      `UPDATE vpn_configs SET device_id = NULL, assigned_at = NULL, delivered_at = NULL
+       WHERE id = (SELECT v.id FROM vpn_configs v LEFT JOIN devices d ON d.id = v.device_id
+                   WHERE v.device_id IS NOT NULL AND v.device_id <> ? AND COALESCE(d.last_seen_at, 0) < ?
+                   ORDER BY COALESCE(d.last_seen_at, 0), v.id LIMIT 1)`
+    ).bind(deviceId, at - RECLAIM_WHEN_EMPTY_SECONDS).run();
+    if (freed.meta?.changes) {
+      await assignFree(db, deviceId, at);
+      row = await db.prepare(`SELECT * FROM vpn_configs WHERE device_id = ?`).bind(deviceId).first();
+    }
   }
   if (!row) return null;
   await db.prepare(`UPDATE vpn_configs SET delivered_at = ? WHERE id = ?`).bind(at, row.id).run();
   return row;
 }
 
-export async function listConfigs(db) {
+export async function listConfigs(db, at = now()) {
+  await releaseStaleConfigs(db, at - STALE_DEVICE_SECONDS);
   const { results } = await db.prepare(
     `SELECT v.id, v.label, v.created_at, v.device_id, v.assigned_at, v.delivered_at,
             d.name AS device_name, d.model AS device_model, d.account_email, d.platform, d.last_seen_at
