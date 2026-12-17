@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.33" to listOf(
+            "Built-in VPN: a TV that was reset or reinstalled now keeps its own VPN connection instead of taking a new one.",
+        ),
         "1.1.32" to listOf(
             "Fewer closes on onn 4K and Fire TV Sticks: trailer lookups, link tests and add-on retries now stop while the app is in the background.",
         ),

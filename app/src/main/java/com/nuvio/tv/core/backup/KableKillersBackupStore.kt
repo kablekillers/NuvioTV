@@ -1,10 +1,12 @@
 package com.nuvio.tv.core.backup
 
 import android.content.Context
+import android.provider.Settings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -12,16 +14,23 @@ import javax.inject.Singleton
 /** App-private storage for this device's backup identity and status. */
 @Singleton
 class KableKillersBackupStore @Inject constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext private val context: Context
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(read())
     val state: StateFlow<KableKillersBackupState> = _state.asStateFlow()
 
+    /**
+     * This TV's backup ID. A TV that already has one keeps it (an update never changes it, so nobody
+     * is signed out). A new one comes from Android's ID for this app, which survives clearing data
+     * and reinstalling, so a wiped stick comes back as the same device and gets its VPN config back
+     * instead of taking a second one.
+     */
     @get:Synchronized
     val deviceId: String
         get() = prefs.getString(KEY_DEVICE_ID, null)
-            ?: UUID.randomUUID().toString().also { prefs.edit().putString(KEY_DEVICE_ID, it).apply() }
+            ?: (stableDeviceId(context) ?: UUID.randomUUID().toString())
+                .also { prefs.edit().putString(KEY_DEVICE_ID, it).commit() }
 
     fun deviceKey(): String? = prefs.getString(KEY_DEVICE_KEY, null)?.takeIf { it.isNotBlank() }
 
@@ -90,6 +99,18 @@ class KableKillersBackupStore @Inject constructor(
     )
 
     private companion object {
+        /** Android's per-app ID, hashed so the raw value never leaves the TV. Null if the system has none. */
+        fun stableDeviceId(context: Context): String? {
+            val androidId = runCatching {
+                Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+            }.getOrNull()?.trim()?.lowercase()
+            // Blank, all zeros, or the old emulator/buggy-firmware constant: not unique, don't use it.
+            if (androidId.isNullOrBlank() || androidId.all { it == '0' } || androidId == "9774d56d682e549c") return null
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest("kk-backup:${context.packageName}:$androidId".toByteArray())
+            return digest.take(16).joinToString("") { "%02x".format(it) }
+        }
+
         const val PREFS = "kable_killers_backup"
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_DEVICE_KEY = "device_key"
