@@ -456,6 +456,8 @@ fun HomeScreen(
             item.apiType.equals("anime", ignoreCase = true)
         HomePosterOptionsDialog(
             title = item.name,
+            rateItemId = item.id,
+            rateApiType = item.apiType,
             isInLibrary = uiState.posterLibraryMembership[statusKey] == true,
             isLibraryPending = statusKey in uiState.posterLibraryPending,
             showManageLists = uiState.librarySourceMode != LibrarySourceMode.LOCAL,
@@ -725,7 +727,9 @@ private fun HomePosterOptionsDialog(
     onDismiss: () -> Unit,
     onDetails: () -> Unit,
     onToggleLibrary: () -> Unit,
-    onToggleWatched: () -> Unit
+    onToggleWatched: () -> Unit,
+    rateItemId: String? = null,
+    rateApiType: String? = null
 ) {
     val primaryFocusRequester = remember { FocusRequester() }
 
@@ -749,6 +753,11 @@ private fun HomePosterOptionsDialog(
             )
         ) {
             Text(stringResource(R.string.cw_action_go_to_details))
+        }
+
+        // Kable Killers picks: Loved / Liked / Not for me, for this profile only.
+        if (rateItemId != null && rateApiType != null) {
+            com.nuvio.tv.ui.screens.kkpicks.KkPosterRateButtons(rateItemId, rateApiType, title)
         }
 
         Button(

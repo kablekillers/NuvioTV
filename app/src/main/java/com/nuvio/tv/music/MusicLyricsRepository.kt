@@ -2,8 +2,12 @@ package com.nuvio.tv.music
 
 import com.music.bitchord.data.lyrics.BetterLyrics
 import com.music.bitchord.data.lyrics.BiniLyrics
+import com.music.bitchord.data.lyrics.KuGouLyrics
+import com.music.bitchord.data.lyrics.LyricsPlusLyrics
+import com.music.bitchord.data.lyrics.NetEaseLyrics
 import com.music.bitchord.data.lyrics.LrcLib
 import com.music.bitchord.data.lyrics.LyricLine
+import com.music.bitchord.data.lyrics.LyricTiming
 import com.music.bitchord.data.lyrics.YouTubeMusicLyrics
 import com.music.bitchord.data.lyrics.YouTubeTranscriptLyrics
 import com.music.bitchord.data.lyrics.artistForLyricsSearch
@@ -27,7 +31,8 @@ import java.util.concurrent.ConcurrentHashMap
 object MusicLyricsRepository {
     data class Lyrics(
         val source: String,
-        val lines: List<LyricLine>
+        val lines: List<LyricLine>,
+        val videoId: String = "",
     ) {
         val hasTiming: Boolean get() = lines.any { it.timeMs > 0L }
         val wordSynced: Boolean get() = lines.any { it.isWordSynced }
@@ -58,6 +63,23 @@ object MusicLyricsRepository {
                     runCatching { BetterLyrics.lyrics(title, artist, durationMs, album) }.getOrNull()
                 }
             }
+            // More word-by-word sources (after Prism): asked at the same time, used only when the
+            // Apple catalogues above have no word timings for the song.
+            val lyricsPlus = async {
+                withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                    runCatching { LyricsPlusLyrics.lyrics(title, artist, durationMs, album) }.getOrNull()
+                }
+            }
+            val netEase = async {
+                withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                    runCatching { NetEaseLyrics.lyrics(title, artist, durationMs) }.getOrNull()
+                }
+            }
+            val kuGou = async {
+                withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
+                    runCatching { KuGouLyrics.lyrics(title, artist, durationMs) }.getOrNull()
+                }
+            }
             val lrcLib = async {
                 withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
                     runCatching { LrcLib.lyrics(title, artist, durationMs) }.getOrNull()
@@ -78,20 +100,42 @@ object MusicLyricsRepository {
                 val usable = lines?.takeIf { list ->
                     list.any { it.text.isNotBlank() }
                 } ?: return null
-                return Lyrics(source, usable).also { cache[song.videoId] = it }
+                return Lyrics(source, usable, song.videoId).also { cache[song.videoId] = it }
+            }
+
+            // Lyrics timed to this very upload (YouTube's own synced lyrics or captions) first,
+            // then LRCLIB's: the first that agrees on one steady gap moves the lines by it, so a
+            // video with a longer intro than the album copy still lines up.
+            suspend fun aligned(lines: List<LyricLine>, source: String, withLrcLib: Boolean): Lyrics? {
+                val references = buildList {
+                    add(youtubeMusic); add(youtubeTranscript)
+                    if (withLrcLib) add(lrcLib)
+                }
+                for (reference in references) {
+                    val ref = reference.await() ?: continue
+                    val gap = LyricTiming.offsetAgainst(lines, ref) ?: continue
+                    return found(LyricTiming.shifted(lines, -gap), "$source · timing matched")
+                }
+                return found(lines, source)
+            }
+
+            suspend fun wordFound(lines: List<LyricLine>?, source: String): Lyrics? {
+                if (lines?.any { it.isWordSynced } != true) return null
+                // Word timings that can't be the words' would light the wrong words: try the next source.
+                if (!LyricTiming.wordsLookReal(lines)) return null
+                return aligned(lines, source, withLrcLib = true)
             }
 
             val biniLines = bini.await()
-            if (biniLines?.any { it.isWordSynced } == true) {
-                return@coroutineScope found(biniLines, "Apple Music · BiniLyrics")
-            }
+            wordFound(biniLines, "Apple Music · BiniLyrics")?.let { return@coroutineScope it }
             val betterLines = better.await()
-            if (betterLines?.any { it.isWordSynced } == true) {
-                return@coroutineScope found(betterLines, "BetterLyrics")
+            wordFound(betterLines, "BetterLyrics")?.let { return@coroutineScope it }
+            for ((source, answer) in listOf("LyricsPlus" to lyricsPlus, "NetEase" to netEase, "KuGou" to kuGou)) {
+                wordFound(answer.await(), source)?.let { return@coroutineScope it }
             }
-            found(biniLines, "Apple Music · BiniLyrics")?.let { return@coroutineScope it }
-            found(betterLines, "BetterLyrics")?.let { return@coroutineScope it }
-            found(lrcLib.await(), "LRCLIB")?.let { return@coroutineScope it }
+            biniLines?.takeIf { l -> l.any { it.text.isNotBlank() } }?.let { return@coroutineScope aligned(it, "Apple Music · BiniLyrics", false) }
+            betterLines?.takeIf { l -> l.any { it.text.isNotBlank() } }?.let { return@coroutineScope aligned(it, "BetterLyrics", false) }
+            lrcLib.await()?.takeIf { l -> l.any { it.text.isNotBlank() } }?.let { return@coroutineScope aligned(it, "LRCLIB", false) }
             found(youtubeTranscript.await(), "Captions")?.let { return@coroutineScope it }
             found(youtubeMusic.await(), "Music catalogue")?.let { return@coroutineScope it }
             null

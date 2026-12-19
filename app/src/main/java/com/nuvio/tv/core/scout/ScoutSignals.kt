@@ -11,6 +11,8 @@ internal const val SCOUT_FINISHED = 1.0
 internal const val SCOUT_REWATCHED = 4.0
 internal const val SCOUT_WATCHING = 0.5
 internal const val SCOUT_STOPPED = -1.0
+/** Saved to the profile's Library, not watched yet: a mild plus (between still-watching and finished). */
+internal const val SCOUT_IN_LIBRARY = 0.75
 private const val DECAY = 0.97
 private const val STOPPED_AFTER_MS = 14L * 24 * 60 * 60 * 1000
 private const val STOPPED_FILM_SHARE = 0.2f
@@ -49,11 +51,15 @@ data class ScoutSeed(
  * weight. At most [SCOUT_MAX_POSITIVE_SEEDS] positive, heaviest first, then at most [SCOUT_MAX_NEGATIVE_SEEDS]
  * negative, Not for me first.
  */
+/** A title in the profile's own Library (Kable Killers picks learn from it too). */
+data class ScoutLibraryTitle(val contentId: String, val tv: Boolean, val name: String, val addedAt: Long)
+
 fun scoutSeeds(
     watched: List<WatchedItem>,
     progress: List<WatchProgress>,
     now: Long,
-    ratings: List<ScoutRatingEntry> = emptyList()
+    ratings: List<ScoutRatingEntry> = emptyList(),
+    library: List<ScoutLibraryTitle> = emptyList()
 ): List<ScoutSeed> {
     val rated = ratings.filter { it.contentId.isNotBlank() }
     fun ratingOf(contentId: String, type: String) = rated.ratingFor(scoutContentKeys(contentId, type.isTv()))
@@ -115,9 +121,19 @@ fun scoutSeeds(
             ScoutSeed(row.contentId, row.contentType.isTv(), name, SCOUT_WATCHING * DECAY.pow(index))
         }
 
+    // Kable Killers: titles saved to the Library (not watched, started or rated) count as a mild plus.
+    val seen = known + progressById.keys
+    val libraryOnly = library.filter { it.contentId.isNotBlank() && it.name.isNotBlank() && it.contentId !in seen }
+        .filter { rated.ratingFor(scoutContentKeys(it.contentId, it.tv)) == null }
+        .distinctBy { it.contentId }
+        .sortedByDescending { it.addedAt }
+        .mapIndexed { index, item -> ScoutSeed(item.contentId, item.tv, item.name, SCOUT_IN_LIBRARY * DECAY.pow(index)) }
+
     val signals = history + ratedOnly
     val positive = signals.filter { it.weight > 0 }.sortedByDescending { it.weight }.take(SCOUT_MAX_POSITIVE_SEEDS)
-    val fill = if (positive.size < MIN_POSITIVE_SEEDS) watching.take(SCOUT_MAX_POSITIVE_SEEDS - positive.size) else emptyList()
+    val fill = if (positive.size < MIN_POSITIVE_SEEDS) {
+        (watching + libraryOnly).sortedByDescending { it.weight }.take(SCOUT_MAX_POSITIVE_SEEDS - positive.size)
+    } else emptyList()
     // Not for me first (strongest first), then the history's own minuses and the quits in their S1 order.
     val notForMe = signals.filter { it.weight < 0 && it.rated }.sortedBy { it.weight }
     val negative = (notForMe + history.filter { it.weight < 0 && !it.rated } + stopped).take(SCOUT_MAX_NEGATIVE_SEEDS)

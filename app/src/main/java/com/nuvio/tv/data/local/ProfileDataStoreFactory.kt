@@ -54,6 +54,10 @@ internal val discoverLocationMigration = object : DataMigration<Preferences> {
     override suspend fun cleanUp() = Unit
 }
 
+/** Each profile's own file for a feature: Profile 1 keeps the plain name, others add "_p<id>". */
+internal fun profileDataStoreFileName(profileId: Int, featureName: String): String =
+    if (profileId == 1) featureName else "${featureName}_p$profileId"
+
 @Singleton
 class ProfileDataStoreFactory @Inject constructor(
     @ApplicationContext private val context: Context
@@ -77,7 +81,7 @@ class ProfileDataStoreFactory @Inject constructor(
     val corruptedFileNames: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     fun get(profileId: Int, featureName: String): DataStore<Preferences> {
-        val fileName = if (profileId == 1) featureName else "${featureName}_p$profileId"
+        val fileName = profileDataStoreFileName(profileId, featureName)
         synchronized(lock) {
             cache[fileName]?.let { return it.store }
             return createAndCache(fileName).store

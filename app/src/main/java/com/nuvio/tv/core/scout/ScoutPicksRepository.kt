@@ -40,7 +40,14 @@ internal const val SCOUT_CACHE_VERSION = 1
 
 /** The stored Picked for you list of one profile. [version] has no default, so it is always written. */
 @Serializable
-data class ScoutCache(val builtAt: Long, val language: String, val picks: List<ScoutPick>, val version: Int)
+data class ScoutCache(
+    val builtAt: Long,
+    val language: String,
+    val picks: List<ScoutPick>,
+    val version: Int,
+    /** Kable Killers: general picks for a profile with no history yet; replaced as soon as it has some. */
+    val general: Boolean = false
+)
 
 /** The last build attempt, stored before its first request; a failed, empty or cancelled build still counts. */
 @Serializable
@@ -91,6 +98,11 @@ class ScoutPicksRepository @Inject constructor(
             val rated = scoutRatedKeys(ratings)
             picks.filterNot { it.key in rated }
         }
+        .distinctUntilChanged()
+
+    /** Every title [profileId] rated (Loved, Liked, Not for me), newest first. */
+    fun ratings(profileId: Int): Flow<List<ScoutRatingEntry>> = data(profileId)
+        .map { prefs -> decodeRatings(prefs[RATINGS_KEY]).sortedByDescending { it.ratedAt } }
         .distinctUntilChanged()
 
     /**
@@ -146,7 +158,8 @@ class ScoutPicksRepository @Inject constructor(
         watched: List<WatchedItem>,
         progress: List<WatchProgress>,
         language: String,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        library: List<ScoutLibraryTitle> = emptyList()
     ) {
         locks.getOrPut(profileId) { Mutex() }.withLock {
             val store = store(profileId)
@@ -158,21 +171,34 @@ class ScoutPicksRepository @Inject constructor(
             }
             if (prefs[ENABLED_KEY] == false) { lastStatus = "off for this profile"; return }
             val existingCache = decodeCache(prefs[CACHE_KEY])
-            val due = scoutRebuildDue(existingCache, decodeAttempt(prefs[ATTEMPT_KEY]), language, now)
             val ratings = decodeRatings(prefs[RATINGS_KEY])
-            val seeds = scoutSeeds(watched, progress, now, ratings).count { it.weight > 0 }
-            // Nothing to ask more of yet (no history, or only minuses): no attempt, so the first title the
-            // profile watches or likes builds at once.
+            val seeds = scoutSeeds(watched, progress, now, ratings, library).count { it.weight > 0 }
+            // Kable Killers: general picks give way as soon as the profile has its own history.
+            val due = scoutRebuildDue(existingCache, decodeAttempt(prefs[ATTEMPT_KEY]), language, now) ||
+                (existingCache?.general == true && seeds > 0)
             when {
                 !due -> { lastStatus = "built (${existingCache?.picks?.size ?: 0} picks), waiting for tomorrow's"; return }
                 tmdbService.apiKey().isBlank() -> { lastStatus = "no TMDB key"; return }
-                seeds == 0 -> { lastStatus = "no history yet (watched ${watched.size}, in progress ${progress.size})"; return }
+                seeds == 0 -> {
+                    // A brand-new profile: general picks until it has some history (no attempt recorded,
+                    // so the first title it watches, saves or rates builds its own at once).
+                    if (existingCache?.general == true && existingCache.language == language &&
+                        now - existingCache.builtAt in 0 until SCOUT_REFRESH_MS
+                    ) { lastStatus = "general picks (no history yet)"; return }
+                    val general = builder.buildGeneral(ratings, language)
+                    lastStatus = "general picks: ${general.size} (no history yet)"
+                    if (general.isNotEmpty()) {
+                        val cache = ScoutCache(now, language, general, SCOUT_CACHE_VERSION, general = true)
+                        write(store) { it[CACHE_KEY] = json.encodeToString(ScoutCache.serializer(), cache) }
+                    }
+                    return
+                }
             }
             lastStatus = "building from $seeds titles…"
 
             val attempt = ScoutAttempt(at = now, language = language, version = SCOUT_CACHE_VERSION)
             if (!write(store) { it[ATTEMPT_KEY] = json.encodeToString(ScoutAttempt.serializer(), attempt) }) return
-            val picks = builder.build(watched, progress, ratings, language, now)
+            val picks = builder.build(watched, progress, ratings, language, now, library)
             lastStatus = if (picks.isEmpty()) "built 0 picks from $seeds titles; retrying in 15 min" else "built ${picks.size} picks"
             if (picks.isEmpty()) {
                 // KK fix: an empty build (TMDB unreachable, no usable seeds yet) tries again in 15 minutes

@@ -197,7 +197,7 @@ fun AboutSettingsContent(
                                 onClick = {}
                             )
                             SettingsActionRow(
-                                title = "Test: Picked for you",
+                                title = "Test: Kable Killers picks",
                                 subtitle = "${com.nuvio.tv.core.scout.ScoutPicksRepository.lastStatus} · row has ${com.nuvio.tv.core.scout.ScoutHomeRow.instance?.picks?.value?.size ?: -1} to show",
                                 onClick = {}
                             )

@@ -427,7 +427,11 @@ private fun PlaybackNavHost(
                     )
                 },
                 onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
-                    navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                    if (addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID) {
+                        navController.navigate(Screen.KkPicks.route)
+                    } else {
+                        navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                    }
                 },
                 onNavigateToFolderDetail = { collectionId, folderId ->
                     navController.navigate(Screen.FolderDetail.createRoute(collectionId, folderId))
@@ -1349,7 +1353,11 @@ private fun PlaybackNavHost(
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
                 },
                 onNavigateToCatalogSeeAll = { catalogId, addonId, type ->
-                    navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                    if (addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID) {
+                        navController.navigate(Screen.KkPicks.route)
+                    } else {
+                        navController.navigate(Screen.CatalogSeeAll.createRoute(catalogId, addonId, type))
+                    }
                 },
                 onCloudPlaybackResolved = { info ->
                     val filename = info.filename ?: info.file.name
@@ -1600,6 +1608,15 @@ private fun PlaybackNavHost(
                 type = type,
                 searchViewModel = searchViewModel,
                 viewModel = homeViewModel,
+                onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
+                    navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
+                },
+                onBackPress = { navController.popBackStack() }
+            )
+        }
+
+        composable(route = Screen.KkPicks.route) {
+            com.nuvio.tv.ui.screens.kkpicks.KkPicksScreen(
                 onNavigateToDetail = { itemId, itemType, addonBaseUrl ->
                     navController.navigate(Screen.Detail.createRoute(itemId, itemType, addonBaseUrl))
                 },

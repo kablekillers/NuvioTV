@@ -27,7 +27,7 @@ data class RateTitle(val contentId: String, val imdbId: String?, val tv: Boolean
 
 /**
  * The detail page's Rate button (Scout, ported from Nuvio KE's ScoutRateViewModel, GPL-3.0):
- * Not for me / Like / Love steer the profile's Picked for you row.
+ * Loved / Liked / Not for me steer the profile's own Kable Killers picks.
  */
 @HiltViewModel
 class ScoutRateViewModel @Inject constructor(
@@ -39,7 +39,7 @@ class ScoutRateViewModel @Inject constructor(
     private val title = MutableStateFlow<RateTitle?>(null)
     private val saves = Mutex()
 
-    /** Shown while the profile's Picked for you row is on. */
+    /** Shown while the profile's Kable Killers picks are on. */
     @OptIn(ExperimentalCoroutinesApi::class)
     val visible: StateFlow<Boolean> = profileManager.activeProfileId
         .flatMapLatest { repository.enabled(it) }

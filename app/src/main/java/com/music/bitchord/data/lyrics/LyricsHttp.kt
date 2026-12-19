@@ -81,3 +81,15 @@ internal fun lyricsGetAuthorized(url: String, bearer: String): String? = runCatc
         if (response.isSuccessful) response.body?.string() else null
     }
 }.getOrNull()
+
+/** [lyricsGet] with extra request headers (NetEase wants its own Referer). */
+internal fun lyricsGetWithHeaders(url: String, headers: Map<String, String>): String? = runCatching {
+    val request = Request.Builder().url(url)
+        .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+        .header("Accept", "application/json, text/plain, */*")
+        .apply { headers.forEach { (k, v) -> header(k, v) } }
+        .build()
+    client.newCall(request).execute().use { response ->
+        if (response.isSuccessful) response.body?.string() else null
+    }
+}.getOrNull()

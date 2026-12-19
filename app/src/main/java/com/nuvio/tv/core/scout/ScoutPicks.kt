@@ -32,7 +32,9 @@ data class ScoutPick(
     val backdropPath: String? = null,
     val overview: String? = null,
     val year: String? = null,
-    val rating: Double? = null
+    val rating: Double? = null,
+    /** TMDB genre ids (Kable Killers genre picks rank genres by the profile's own picks). */
+    val genreIds: List<Int> = emptyList()
 ) {
     val key: String get() = scoutKey(tmdbId, tv)
 }
@@ -148,7 +150,8 @@ private fun TmdbRecommendationResult.toCandidate(tv: Boolean, name: String, reas
         backdropPath = backdropPath?.takeIf { it.isNotBlank() },
         overview = overview?.takeIf { it.isNotBlank() },
         year = (if (tv) firstAirDate else releaseDate)?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) },
-        rating = voteAverage
+        rating = voteAverage,
+        genreIds = genreIds.orEmpty()
     ),
     voteCount
 )

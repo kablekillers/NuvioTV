@@ -63,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -346,6 +347,7 @@ internal fun MusicNowPlayingScreen(
                 LyricsPanel(
                     state = lyricsState,
                     positionMs = state.positionMs,
+                    isPlaying = state.isPlaying,
                     expanded = true,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
@@ -697,6 +699,7 @@ internal fun MusicNowPlayingScreen(
                                 NowPlayingTab.LYRICS -> LyricsPanel(
                                     state = lyricsState,
                                     positionMs = state.positionMs,
+                                    isPlaying = state.isPlaying,
                                     expanded = false,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1021,6 +1024,7 @@ private fun NowInfoPanel(song: Song?, state: MusicPlayer.State, isLiked: Boolean
 private fun LyricsPanel(
     state: MusicLyricsViewModel.State,
     positionMs: Long,
+    isPlaying: Boolean,
     expanded: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -1060,10 +1064,17 @@ private fun LyricsPanel(
                 val lyrics = state.lyrics
                 val listState = rememberLazyListState()
                 val timed = lyrics.hasTiming
-                val current = if (timed) {
-                    lyrics.lines.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
-                } else {
-                    -1
+                // The player reports its position twice a second; between reports the lyric clock
+                // runs on every frame, so each word lights as it's sung rather than in steps.
+                // The listener's own timing fix for this song (Sooner / Later below).
+                val offsets by MusicLyricsTiming.offsets.collectAsState()
+                val userOffset = offsets[lyrics.videoId] ?: 0L
+                val lyricPositionMs = positionMs - userOffset
+                val live = rememberLivePosition(lyricPositionMs, isPlaying)
+                val current by remember(lyrics, timed) {
+                    derivedStateOf {
+                        if (timed) lyrics.lines.indexOfLast { it.timeMs <= live.longValue }.coerceAtLeast(0) else -1
+                    }
                 }
                 LaunchedEffect(current, lyrics.lines.size, expanded) {
                     if (timed && current >= 0) {
@@ -1080,6 +1091,9 @@ private fun LyricsPanel(
                             )
                         }
                     }
+                }
+                if (timed && lyrics.videoId.isNotBlank()) {
+                    LyricsTimingRow(videoId = lyrics.videoId, offsetMs = userOffset)
                 }
                 LazyColumn(
                     state = listState,
@@ -1107,32 +1121,20 @@ private fun LyricsPanel(
                             val nextLineTime = lyrics.lines.getOrNull(index + 1)?.timeMs
                             val baseColor = when {
                                 !timed -> Color.White.copy(alpha = 0.62f)
-                                line.timeMs < positionMs -> Color.White.copy(alpha = 0.20f)
+                                line.timeMs < lyricPositionMs -> Color.White.copy(alpha = 0.20f)
                                 else -> Color.White.copy(alpha = 0.36f)
                             }
-                            // A left-to-right wipe instead of a whole-line fill. Word timings
-                            // drive it where the provider has them; line-synced lyrics sweep
-                            // across their own slot up to the next stamp.
-                            val sweepTarget = if (isCurrent) {
-                                if (line.isWordSynced) {
-                                    line.revealedChars(positionMs) /
-                                        line.text.length.coerceAtLeast(1)
-                                } else {
-                                    val start = line.timeMs
-                                    val end = line.sungUntilMs ?: nextLineTime ?: (start + 4_000L)
-                                    (positionMs - start).toFloat() /
-                                        (end - start).coerceAtLeast(1L)
-                                }.coerceIn(0f, 1f)
+                            // A left-to-right wipe, word by word where the provider times words
+                            // (syllable by syllable where it splits them); line-synced lyrics sweep
+                            // across their own slot up to the next stamp. Worked out while drawing,
+                            // from the frame clock, so only the sung line redraws.
+                            fun sweepAt(position: Long): Float = if (line.isWordSynced) {
+                                line.revealedChars(position) / line.text.length.coerceAtLeast(1)
                             } else {
-                                0f
-                            }
-                            // The player reports position twice a second; tween between
-                            // those updates so the wipe travels instead of stepping.
-                            val sweep by animateFloatAsState(
-                                targetValue = sweepTarget,
-                                animationSpec = tween(durationMillis = 200, easing = LinearEasing),
-                                label = "lyric-sweep"
-                            )
+                                val start = line.timeMs
+                                val end = line.sungUntilMs ?: nextLineTime ?: (start + 4_000L)
+                                (position - start).toFloat() / (end - start).coerceAtLeast(1L)
+                            }.coerceIn(0f, 1f)
                             val fontSize = when {
                                 isCurrent && expanded -> 38.sp
                                 isCurrent -> 22.sp
@@ -1163,7 +1165,7 @@ private fun LyricsPanel(
                                 if (isCurrent && layout != null) {
                                     Canvas(Modifier.matchParentSize()) {
                                         val totalChars = line.text.length.coerceAtLeast(1)
-                                        val revealed = sweep * totalChars
+                                        val revealed = sweepAt(live.longValue) * totalChars
                                         for (lineIndex in 0 until layout.lineCount) {
                                             val start = layout.getLineStart(lineIndex)
                                             val end = layout.getLineEnd(lineIndex, visibleEnd = true)
@@ -1457,4 +1459,67 @@ private fun TransportButton(
     }
 }
 
+/**
+ * "Lyrics too early or late?" — nudges this song's lyric timing a quarter second at a time,
+ * saved for this song on this TV. The middle button puts it back.
+ */
+@Composable
+private fun LyricsTimingRow(videoId: String, offsetMs: Long) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("Lyrics timing", color = MusicPalette.textMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        TimingChip("Sooner") { MusicLyricsTiming.nudge(videoId, -MusicLyricsTiming.STEP_MS) }
+        val seconds = offsetMs / 1000.0
+        TimingChip(
+            label = if (offsetMs == 0L) "0.0s" else (if (offsetMs > 0) "+" else "") + ((kotlin.math.round(seconds * 100) / 100.0).toString()) + "s",
+            highlighted = offsetMs != 0L,
+        ) { MusicLyricsTiming.reset(videoId) }
+        TimingChip("Later") { MusicLyricsTiming.nudge(videoId, MusicLyricsTiming.STEP_MS) }
+    }
+}
 
+@Composable
+private fun TimingChip(label: String, highlighted: Boolean = false, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier.clip(RoundedCornerShape(50))
+            .background(if (focused) Color.White else Color.White.copy(alpha = 0.10f))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Text(
+            label,
+            color = when {
+                focused -> Color.Black
+                highlighted -> MusicPalette.accentTeal
+                else -> Color.White
+            },
+            fontSize = 13.sp, fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+/**
+ * The song position for the lyrics, moving on every frame while playing. Each report from the
+ * player re-anchors it; a report a little behind what was already shown doesn't pull the
+ * highlight backwards.
+ */
+@Composable
+private fun rememberLivePosition(positionMs: Long, isPlaying: Boolean): androidx.compose.runtime.MutableLongState {
+    val live = remember { androidx.compose.runtime.mutableLongStateOf(positionMs) }
+    LaunchedEffect(positionMs, isPlaying) {
+        val shown = live.longValue
+        val base = if (isPlaying && shown > positionMs && shown - positionMs < 350L) shown else positionMs
+        live.longValue = base
+        if (!isPlaying) return@LaunchedEffect
+        val started = System.nanoTime()
+        while (true) {
+            androidx.compose.runtime.withFrameNanos { }
+            live.longValue = base + (System.nanoTime() - started) / 1_000_000L
+        }
+    }
+    return live
+}

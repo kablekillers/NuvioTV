@@ -1262,7 +1262,8 @@ open class MainActivity : ComponentActivity() {
                                 currentRoute == Screen.Search.route ||
                                 currentRoute?.startsWith(Screen.Discover.route) == true ||
                                 currentRoute == Screen.Library.route ||
-                                currentRoute?.startsWith("catalog_see_all") == true
+                                currentRoute?.startsWith("catalog_see_all") == true ||
+                                currentRoute == Screen.KkPicks.route
                             com.nuvio.tv.ui.components.trailerpreview.TrailerPreviewHost(currentRoute = currentRoute) {
                                 androidx.compose.runtime.CompositionLocalProvider(
                                     com.nuvio.tv.ui.components.trailerpreview.LocalTrailerPreviewEnabled provides trailerPreviewRoute

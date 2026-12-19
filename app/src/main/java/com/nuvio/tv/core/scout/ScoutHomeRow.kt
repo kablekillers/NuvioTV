@@ -23,13 +23,17 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Picked for you (Scout, ported from Nuvio KE / Nuvio Arc): the active profile's daily TMDB picks
- * based on what it watched and rated, as one Home row. Titles watched since the build drop out;
+ * Kable Killers picks (Scout, ported from Nuvio KE / Nuvio Arc; Kable Killers Mobile calls it the same):
+ * the active profile's daily TMDB picks based only on what that profile watched, saved to its
+ * Library and rated, as one Home row. Titles watched since the build drop out;
  * the profile's content filters and rating limit apply like any other row.
  */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
@@ -39,6 +43,7 @@ class ScoutHomeRow @Inject constructor(
     private val watchProgress: WatchProgressRepository,
     private val profileManager: ProfileManager,
     private val tmdbSettings: TmdbSettingsDataStore,
+    private val libraryRepository: dagger.Lazy<com.nuvio.tv.domain.repository.LibraryRepository>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -48,8 +53,8 @@ class ScoutHomeRow @Inject constructor(
         // customer TVs it's kept on the device), not just once at start. refreshIfDue is a no-op
         // when today's picks exist.
         scope.launch {
-            combine(profileManager.activeProfileId, watchProgress.watchedItems, watchProgress.allProgress) { id, w, p ->
-                Triple(id, w.size, p.size)
+            combine(profileManager.activeProfileId, watchProgress.watchedItems, watchProgress.allProgress, libraryTitles()) { id, w, p, l ->
+                listOf(id, w.size, p.size, l.size)
             }
                 .distinctUntilChanged()
                 .debounce(3_000)
@@ -65,9 +70,10 @@ class ScoutHomeRow @Inject constructor(
                 val profileId = profileManager.activeProfileId.value
                 val watched = watchProgress.watchedItems.first()
                 val progress = watchProgress.allProgress.first()
+                val library = libraryTitles().first()
                 val language = tmdbSettings.settings.value.language.ifBlank { "en" }
                 if (profileManager.activeProfileId.value != profileId) return@launch
-                repository.refreshIfDue(profileId, watched, progress, language)
+                repository.refreshIfDue(profileId, watched, progress, language, library = library)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -76,6 +82,18 @@ class ScoutHomeRow @Inject constructor(
             }
         }
     }
+
+    /** The active profile's Library as seeds (its own Library only; empty until it loads). */
+    fun libraryTitles(): Flow<List<ScoutLibraryTitle>> =
+        runCatching { libraryRepository.get().libraryItems }.getOrNull()
+            ?.map { items ->
+                items.filter { it.type.equals("movie", true) || it.type.isTv() }
+                    .map { ScoutLibraryTitle(it.id, it.type.isTv(), it.name, it.listedAt) }
+            }
+            ?.catch { emit(emptyList()) }
+            ?.onStart { emit(emptyList()) }
+            ?.distinctUntilChanged()
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
 
     /** The picks still worth showing (unfiltered; Home runs them through the content filter). */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -108,11 +126,12 @@ class ScoutHomeRow @Inject constructor(
             addonName = "Kable Killers",
             addonBaseUrl = "",
             catalogId = ROW_CATALOG_ID,
-            catalogName = "Picked for you",
+            catalogName = ROW_TITLE,
             type = ContentType.MOVIE,
             rawType = "movie",
             items = shown,
-            hasMore = false
+            // "See all" opens the Kable Killers picks page (moods, genres, ratings).
+            hasMore = true
         )
     }
 
@@ -120,6 +139,7 @@ class ScoutHomeRow @Inject constructor(
         private const val TAG = "ScoutHomeRow"
         const val ROW_ADDON_ID = "kk.scout"
         const val ROW_CATALOG_ID = "picked_for_you"
+        const val ROW_TITLE = "Kable Killers - Movies & shows for you"
 
         @Volatile
         var instance: ScoutHomeRow? = null

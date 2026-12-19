@@ -164,13 +164,13 @@ internal fun LayoutHomeContentSection(
         checked = uiState.catalogTypeSuffixEnabled,
         onToggle = { onEvent(LayoutSettingsEvent.SetCatalogTypeSuffixEnabled(!uiState.catalogTypeSuffixEnabled)) }
     )
-    // Nuvio KE port (Scout): the profile's "Picked for you" Home row.
+    // Kable Killers picks (Scout): the profile's own Home row.
     com.nuvio.tv.core.scout.ScoutHomeRow.instance?.let { scout ->
         val scoutOn by scout.enabled.collectAsState(initial = true)
         val scope = rememberCoroutineScope()
         SettingsToggleRow(
-            title = "Picked for you",
-            subtitle = "A Home row of titles like the ones this profile watched and liked, updated once a day.",
+            title = "Kable Killers",
+            subtitle = "Kable Killers picks on Home: titles like the ones this profile watched, saved and rated, updated once a day. Each profile has its own.",
             checked = scoutOn,
             onToggle = { scope.launch { scout.setEnabled(!scoutOn) } }
         )

@@ -636,10 +636,10 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
         } else {
             releasedRows
         }
-        // Nuvio KE port (Scout): the profile's "Picked for you" row, second on Home.
+        // Kable Killers picks (Scout): the profile's own row, first under Continue Watching.
         val scoutRow = com.nuvio.tv.core.scout.ScoutHomeRow.instance?.row()
         val orderedRows = if (scoutRow != null && filteredRows.none { it.addonId == scoutRow.addonId }) {
-            filteredRows.toMutableList().apply { add(minOf(1, size), scoutRow) }
+            filteredRows.toMutableList().apply { add(0, scoutRow) }
         } else {
             filteredRows
         }

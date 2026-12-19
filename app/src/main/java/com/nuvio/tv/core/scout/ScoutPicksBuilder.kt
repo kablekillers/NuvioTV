@@ -29,9 +29,10 @@ class ScoutPicksBuilder @Inject constructor(
         progress: List<WatchProgress>,
         ratings: List<ScoutRatingEntry>,
         language: String,
-        now: Long
+        now: Long,
+        library: List<ScoutLibraryTitle> = emptyList()
     ): List<ScoutPick> {
-        val seeds = scoutSeeds(watched, progress, now, ratings)
+        val seeds = scoutSeeds(watched, progress, now, ratings, library)
         // Only minuses (a first Not for me): nothing to ask more of, so no request.
         if (seeds.none { it.weight > 0 }) return emptyList()
         val key = tmdbService.apiKey()
@@ -64,8 +65,43 @@ class ScoutPicksBuilder @Inject constructor(
         }
 
         val local = scoutLocalExclusions(watched, progress, tmdbService::cachedTmdbId)
-        val exclusions = local.copy(keys = local.keys + ratedKeys + ids.map { (seed, id) -> scoutKey(id, seed.tv) })
+        val exclusions = local.copy(
+            keys = local.keys + ratedKeys + ids.map { (seed, id) -> scoutKey(id, seed.tv) },
+            titles = local.titles + library.map { scoutTitleKey(it.name, it.tv) }
+        )
         return scoutRank(resolved, exclusions)
+    }
+
+    /**
+     * Kable Killers: general picks for a profile with no history yet (well-liked films and shows people
+     * are watching now), so a brand-new profile's row isn't empty. Rated titles stay out.
+     */
+    suspend fun buildGeneral(ratings: List<ScoutRatingEntry>, language: String): List<ScoutPick> {
+        val key = tmdbService.apiKey()
+        if (key.isBlank()) return emptyList()
+        val rated = scoutRatedKeys(ratings)
+        val (movies, shows) = coroutineScope {
+            val m = async {
+                runCatching { tmdbApi.discoverMovies(key, language, sortBy = "popularity.desc", voteCountGte = 800, voteAverageGte = 7.0) }
+                    .getOrNullUnlessCancelled()?.body()?.results.orEmpty()
+            }
+            val t = async {
+                runCatching { tmdbApi.discoverTv(key, language, sortBy = "popularity.desc", voteCountGte = 400, voteAverageGte = 7.2, withoutGenres = "10763|10764|10766|10767") }
+                    .getOrNullUnlessCancelled()?.body()?.results.orEmpty()
+            }
+            m.await() to t.await()
+        }
+        val merged = buildList {
+            val a = movies.iterator(); val b = shows.iterator()
+            while (a.hasNext() || b.hasNext()) {
+                if (a.hasNext()) add(a.next() to false)
+                if (b.hasNext()) add(b.next() to true)
+            }
+        }
+        return merged.mapNotNull { (r, tv) -> r.toScoutPick(tv, reason = "") }
+            .filterNot { it.key in rated }
+            .distinctBy { it.key }
+            .take(SCOUT_MAX_PICKS)
     }
 
     /** Null on a failed request (a missing body, a 401 without a key included). */
@@ -82,4 +118,22 @@ internal fun <T> Result<T>.getOrNullUnlessCancelled(): T? {
     val error = exceptionOrNull() ?: return getOrNull()
     if (error is kotlinx.coroutines.CancellationException) throw error
     return null
+}
+
+/** A TMDB discover title as a pick (Kable Killers moods, genres and general picks). */
+internal fun com.nuvio.tv.data.remote.api.TmdbDiscoverResult.toScoutPick(tv: Boolean, reason: String): ScoutPick? {
+    val name = listOf(title, name, originalTitle, originalName).firstOrNull { !it.isNullOrBlank() } ?: return null
+    if (id <= 0) return null
+    return ScoutPick(
+        tmdbId = id,
+        tv = tv,
+        name = name,
+        reason = reason,
+        posterPath = posterPath?.takeIf { it.isNotBlank() },
+        backdropPath = backdropPath?.takeIf { it.isNotBlank() },
+        overview = overview?.takeIf { it.isNotBlank() },
+        year = (if (tv) firstAirDate else releaseDate)?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) },
+        rating = voteAverage,
+        genreIds = genreIds.orEmpty()
+    )
 }

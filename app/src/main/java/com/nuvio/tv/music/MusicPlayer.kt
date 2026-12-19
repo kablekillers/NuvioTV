@@ -136,6 +136,7 @@ object MusicPlayer {
         if (player != null) return
         val app = context.applicationContext
         appContext = app
+        MusicLyricsTiming.init(app)
         MusicLibrary.init(app)
         MusicListeningStore.init(app)
         MusicStreamResolver.init(app)

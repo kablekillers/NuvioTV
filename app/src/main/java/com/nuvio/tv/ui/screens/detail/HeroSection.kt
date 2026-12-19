@@ -531,7 +531,7 @@ private fun ActionIconButtonPainter(
 }
 
 @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
-/** Nuvio KE port (Scout): Not for me / Like / Love, which steer the Picked for you row. */
+/** Kable Killers picks (Scout): Loved / Liked / Not for me, for this profile only. */
 @Composable
 private fun ScoutRateButton(meta: Meta, onFocused: () -> Unit) {
     val rateViewModel: ScoutRateViewModel = androidx.hilt.navigation.compose.hiltViewModel()
@@ -561,14 +561,10 @@ private fun ScoutRateButton(meta: Meta, onFocused: () -> Unit) {
         com.nuvio.tv.ui.components.NuvioDialog(
             onDismiss = { open = false },
             title = "Rate ${meta.name}",
-            subtitle = "Steers this profile's Picked for you row."
+            subtitle = "For this profile's Kable Killers picks. Not for me hides it from them."
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(NuvioTheme.spacing.sm)) {
-                listOf(
-                    com.nuvio.tv.core.scout.ScoutRating.LOVE to "Love it",
-                    com.nuvio.tv.core.scout.ScoutRating.LIKE to "Like it",
-                    com.nuvio.tv.core.scout.ScoutRating.NOT_FOR_ME to "Not for me"
-                ).forEach { (choice, label) ->
+                com.nuvio.tv.ui.screens.kkpicks.KkRatingChoices.forEach { (choice, label) ->
                     androidx.tv.material3.Button(
                         onClick = {
                             rateViewModel.choose(if (rating == choice) null else choice)
