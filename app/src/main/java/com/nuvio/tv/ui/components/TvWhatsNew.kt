@@ -58,6 +58,11 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.34" to listOf(
+            "Kable Killers picks: a Home row of titles chosen from what this profile watches, saves and rates. See all opens picks by mood and genre, plus your watch level.",
+            "Rate any title Loved, Liked or Not for me (long-press a poster, or on its page). Each profile has its own picks.",
+            "Music lyrics: more word-by-word lyrics, better timing when lyrics started early, and Sooner / Later buttons if a song is still off.",
+        ),
         "1.1.33" to listOf(
             "Built-in VPN: a TV that was reset or reinstalled now keeps its own VPN connection instead of taking a new one.",
         ),
