@@ -61,7 +61,11 @@ class AndroidTvChannelSyncService @Inject constructor(
         val wasForeground = appInForeground
         appInForeground = foreground
         if (wasForeground && !foreground) {
-            scope.launch { reconcileFromCache() }
+            // As a job, not a loose coroutine: Android keeps a running job's app out of the
+            // "cached" state, so these launcher writes no longer count as "binder traffic during
+            // cached" (which got the app closed on Android 14 boxes).
+            runCatching { TvChannelRefreshJobService.scheduleImmediate(context) }
+                .onFailure { scope.launch { reconcileFromCache() } }
         }
     }
 
@@ -94,7 +98,9 @@ class AndroidTvChannelSyncService @Inject constructor(
                     // provider (and stops launchers like Projectivy from repainting). The
                     // background transition (onForegroundChanged) + periodic job cover it.
                     if (appInForeground) return@collect
-                    reconcileFromCache(settings)
+                    // In the background: through the job, as above.
+                    runCatching { TvChannelRefreshJobService.scheduleImmediate(context) }
+                        .onFailure { reconcileFromCache(settings) }
                 }
         }
     }

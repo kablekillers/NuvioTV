@@ -53,6 +53,8 @@ class ScoutHomeRow @Inject constructor(
         // customer TVs it's kept on the device), not just once at start. refreshIfDue is a no-op
         // when today's picks exist.
         scope.launch {
+            // Picks are built for Home: not while Android has the app running unseen.
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
             combine(profileManager.activeProfileId, watchProgress.watchedItems, watchProgress.allProgress, libraryTitles()) { id, w, p, l ->
                 listOf(id, w.size, p.size, l.size)
             }

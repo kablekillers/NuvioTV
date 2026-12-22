@@ -38,6 +38,7 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @HiltAndroidApp
 class NuvioApplication : Application(), SingletonImageLoader.Factory {
@@ -84,6 +85,10 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         }
     }
 
+    private val startupScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
+
     override fun onCreate() {
         // Phone backup (Nuvio KE idea): a restore sent from a phone is put in place before
         // anything opens the settings files.
@@ -93,11 +98,16 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         runCatching { com.nuvio.tv.livetv.data.ForkDns.init(this) }
         // Compatibility warnings (Nuvio KE idea): learn which codecs this TV decodes in hardware.
         com.nuvio.tv.core.player.AutoPlayQuality.init(this)
-        Thread({
-            runCatching { com.nuvio.tv.core.player.DecodeCapability.warmUp(this) }
+        // The decoder probe asks Android about every video decoder (a lot of system calls). When
+        // Android starts the app in the background (an alarm, the launcher rows, a boot), doing that
+        // there got the app closed for "excessive binder traffic during cached", so it waits until
+        // a screen of the app is showing.
+        startupScope.launch {
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
+            runCatching { com.nuvio.tv.core.player.DecodeCapability.warmUp(this@NuvioApplication) }
             // Max auto-play quality: is this a low-end stick that should start 1080p, not 4K?
-            runCatching { com.nuvio.tv.core.player.AutoPlayQuality.warmUp(this) }
-        }, "decode-probe").start()
+            runCatching { com.nuvio.tv.core.player.AutoPlayQuality.warmUp(this@NuvioApplication) }
+        }
         com.nuvio.tv.core.links.LinkMemory.init(this)
         com.nuvio.tv.core.vpn.KkVpn.init(this)
         // Kable Killers Music: the chosen YouTube content region, ready before the first feed request.
@@ -109,7 +119,11 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         PluginRuntimeHooks.onApplicationCreate(this)
         androidTvChannelSyncService.start()
         serverUserStateProjection.start()
-        serverMatcher.start()
+        // Media server library indexes download whole libraries: only once the app is on screen.
+        startupScope.launch {
+            com.nuvio.tv.core.performance.AppForeground.awaitVisible()
+            serverMatcher.start()
+        }
         // Load locale synchronously so it's available before Activity.attachBaseContext.
         // SharedPreferences reads are fast (cached in memory after first access).
         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
@@ -124,12 +138,23 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
      */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) return
         runCatching {
             val cache = SingletonImageLoader.get(this).memoryCache ?: return@runCatching
-            if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) cache.clear()
-            else cache.trimToSize(cache.maxSize / 4)
+            when {
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> cache.clear()
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> cache.trimToSize(cache.maxSize / 4)
+                // Still on screen but the TV is short of memory (a 2 GB box playing a big video):
+                // let go of pictures before Android's memory cleaner closes the app.
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL -> cache.clear()
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(cache.maxSize / 4)
+                level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> cache.trimToSize(cache.maxSize / 2)
+            }
         }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        runCatching { SingletonImageLoader.get(this).memoryCache?.clear() }
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {

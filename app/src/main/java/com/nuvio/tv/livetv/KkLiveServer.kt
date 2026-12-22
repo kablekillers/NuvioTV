@@ -55,7 +55,11 @@ class KkLiveServer @Inject constructor(
         channels.save = { text -> file.parentFile?.mkdirs(); file.writeText(text) }
         channels.load = { file.takeIf { it.exists() }?.readText() }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        scope.launch { channels.warmUp() }
+        // The channel scan, add-on watching and playlist upkeep read add-ons and the web. When
+        // Android starts the app in the background (an alarm, a launcher row update, a boot)
+        // they wait for a screen of the app, so the app isn't closed for working while cached.
+        // The local server itself starts at once (recordings read from it).
+        scope.launch { com.nuvio.tv.core.performance.AppForeground.awaitVisible(); channels.warmUp() }
         // When the links are found (first scan, or a refresh), Live TV re-reads the playlist.
         channels.onScanned = {
             scope.launch {
@@ -66,8 +70,8 @@ class KkLiveServer @Inject constructor(
             }
         }
         server = runCatching { Server().also { it.start(NanoHTTPD.SOCKET_READ_TIMEOUT, true) } }.getOrNull()
-        scope.launch { followAddons() }
-        scope.launch { keepPlaylist() }
+        scope.launch { com.nuvio.tv.core.performance.AppForeground.awaitVisible(); followAddons() }
+        scope.launch { com.nuvio.tv.core.performance.AppForeground.awaitVisible(); keepPlaylist() }
     }
 
     /**
