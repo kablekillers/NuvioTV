@@ -58,6 +58,11 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.35" to listOf(
+            "Fewer closes on onn 4K and Android 14 boxes: when Android starts the app in the background (launcher rows, boot), its startup work now waits until you open it.",
+            "Leaving the app no longer gets it closed while the Continue Watching launcher row updates.",
+            "On 2 GB boxes the app lets go of cached pictures when the TV runs low on memory, so it's less likely to be closed while you watch.",
+        ),
         "1.1.34" to listOf(
             "Kable Killers picks: a Home row of titles chosen from what this profile watches, saves and rates. See all opens picks by mood and genre, plus your watch level.",
             "Rate any title Loved, Liked or Not for me (long-press a poster, or on its page). Each profile has its own picks.",
