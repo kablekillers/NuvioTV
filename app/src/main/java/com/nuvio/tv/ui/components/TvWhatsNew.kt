@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.36" to listOf(
+            "The remote's microphone button now works in the app: say a title and it opens search with your words (in Music search, it searches music).",
+        ),
         "1.1.35" to listOf(
             "Fewer closes on onn 4K and Android 14 boxes: when Android starts the app in the background (launcher rows, boot), its startup work now waits until you open it.",
             "Leaving the app no longer gets it closed while the Continue Watching launcher row updates.",
