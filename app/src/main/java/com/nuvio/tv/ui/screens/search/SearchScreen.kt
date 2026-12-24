@@ -534,11 +534,19 @@ fun SearchScreen(
     val latestShouldKeepSearchFocus by rememberUpdatedState(
         focusResults || uiState.isSearching || isVoiceListening
     )
+    // The remote's microphone with the keyboard open puts Google's listening panel over the app,
+    // which pauses it. Dropping focus and the keyboard then left the spoken words nowhere to go,
+    // so a pause from something on top of the app (not leaving this screen) keeps the box as is.
+    val hostActivity = context as? androidx.activity.ComponentActivity
     DisposableEffect(lifecycleOwner) {
+        var pausedUnderOverlay = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isScreenActive = true
-                if (latestPendingDiscoverRestore) {
+                if (pausedUnderOverlay) {
+                    // Back from the listening panel: leave focus in the search box.
+                    pausedUnderOverlay = false
+                } else if (latestPendingDiscoverRestore) {
                     restoreDiscoverFocus = true
                     pendingDiscoverRestoreOnResume = false
                 } else if (viewModel.hasSavedSearchFocus || didRestoreSearchFocus.value) {
@@ -553,6 +561,18 @@ fun SearchScreen(
                     }
                 }
             } else if (event == Lifecycle.Event.ON_PAUSE) {
+                val activityPaused = hostActivity?.lifecycle?.currentState
+                    ?.isAtLeast(Lifecycle.State.RESUMED) == false
+                if (activityPaused && isSearchFieldFocused) {
+                    // Something is over the app (voice typing); this screen is still showing.
+                    pausedUnderOverlay = true
+                } else {
+                    isScreenActive = false
+                    keyboardController?.hide()
+                }
+            } else if (event == Lifecycle.Event.ON_STOP && pausedUnderOverlay) {
+                // It did leave after all (home button during listening).
+                pausedUnderOverlay = false
                 isScreenActive = false
                 keyboardController?.hide()
             }
