@@ -82,6 +82,26 @@ internal fun MusicSearchScreen(
         if (editing) runCatching { textFocus.requestFocus() }
     }
 
+    // The remote's microphone button: while Music search is showing, what was said is searched
+    // here (not in movie & TV search). A bare search-button press opens the box for typing.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        com.nuvio.tv.ui.screens.search.VoiceSearchInbox.musicSearchShowing = true
+        onDispose { com.nuvio.tv.ui.screens.search.VoiceSearchInbox.musicSearchShowing = false }
+    }
+    val remoteVoice by com.nuvio.tv.ui.screens.search.VoiceSearchInbox.pending.collectAsState()
+    LaunchedEffect(remoteVoice) {
+        if (remoteVoice == null) return@LaunchedEffect
+        val spoken = com.nuvio.tv.ui.screens.search.VoiceSearchInbox.take() ?: return@LaunchedEffect
+        if (spoken.isNotBlank()) {
+            editing = false
+            keyboard?.hide()
+            onQueryChange(spoken)
+            onSubmit(spoken)
+        } else {
+            editing = true
+        }
+    }
+
     BackHandler(enabled = editing) {
         editing = false
         keyboard?.hide()

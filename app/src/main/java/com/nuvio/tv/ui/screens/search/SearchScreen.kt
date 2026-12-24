@@ -308,6 +308,16 @@ fun SearchScreen(
         }
     }
 
+    // The remote's microphone button: the TV sends what was said as a search for this app.
+    // Words go straight in and are searched; a bare search-button press starts listening here.
+    val remoteVoice by VoiceSearchInbox.pending.collectAsState()
+    LaunchedEffect(remoteVoice) {
+        if (remoteVoice == null || VoiceSearchInbox.musicSearchShowing) return@LaunchedEffect
+        val spoken = VoiceSearchInbox.take() ?: return@LaunchedEffect
+        if (spoken.isNotBlank()) onVoiceQueryResultState.value(spoken)
+        else if (isVoiceSearchAvailable) launchVoiceSearch()
+    }
+
     val posterCardStyle = remember(uiState.posterCardCornerRadiusDp) {
         PosterCardStyle(
             cornerRadius = uiState.posterCardCornerRadiusDp.dp,

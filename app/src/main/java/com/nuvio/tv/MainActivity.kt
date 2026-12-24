@@ -402,6 +402,7 @@ open class MainActivity : ComponentActivity() {
         val launchEpisode = intent?.getIntExtra("episode", -1)?.takeIf { it >= 0 }
         val launchEpisodeTitle = intent?.getStringExtra("episodeTitle")
         captureDeepLinkIntent(intent)
+        captureVoiceSearchIntent(intent)
         playKableKillersIntro()
         setContent {
             var hasSelectedProfileThisSession by rememberSaveable { mutableStateOf(false) }
@@ -926,6 +927,17 @@ open class MainActivity : ComponentActivity() {
                         optimisticRoute = null
                     }
 
+                    // A spoken search from the remote's microphone: Music search takes it while
+                    // it's on screen; otherwise open movie & TV search, which fills it in.
+                    val voiceSearch by com.nuvio.tv.ui.screens.search.VoiceSearchInbox.pending.collectAsState()
+                    LaunchedEffect(voiceSearch, actualRoute) {
+                        if (voiceSearch == null || actualRoute == null) return@LaunchedEffect
+                        if (com.nuvio.tv.ui.screens.search.VoiceSearchInbox.musicSearchShowing) return@LaunchedEffect
+                        if (actualRoute != Screen.Search.route) {
+                            navController.navigate(Screen.Search.route) { launchSingleTop = true }
+                        }
+                    }
+
                     // Auto-play next episode for EXTERNAL players: the tracker resolves the
                     // next episode and we navigate into the same Screen.Stream auto-play route
                     // the internal onPlaybackEnded path uses. Collected from the root composable
@@ -1404,7 +1416,29 @@ open class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureDeepLinkIntent(intent)
+        captureVoiceSearchIntent(intent)
         captureLaunchIntent(intent)
+    }
+
+    /** The remote's microphone: the TV hands the app what was said as a search. */
+    private fun captureVoiceSearchIntent(intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_SEARCH &&
+            action != "com.google.android.gms.actions.SEARCH_ACTION" &&
+            action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH
+        ) return
+        val query = intent.getStringExtra(android.app.SearchManager.QUERY)
+            ?: intent.getStringExtra("query")
+            ?: ""
+        com.nuvio.tv.ui.screens.search.VoiceSearchInbox.post(query)
+        // Handled once: a later screen rotation or recreate shouldn't search again.
+        intent.action = null
+    }
+
+    // The remote's search button (some remotes send it instead of a spoken search): open search.
+    override fun onSearchRequested(): Boolean {
+        com.nuvio.tv.ui.screens.search.VoiceSearchInbox.post("")
+        return true
     }
 
     private fun captureDeepLinkIntent(intent: Intent?) {
