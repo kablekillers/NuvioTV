@@ -22,6 +22,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,8 +41,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.focusGroup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Mic
@@ -50,8 +49,6 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,8 +81,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nuvio.tv.ui.util.RtlKeyUtils
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -1347,85 +1342,42 @@ private fun SearchInputField(
             Spacer(modifier = Modifier.width(NuvioTheme.spacing.md))
         }
 
-        // Kept here, not echoed back from the ViewModel: voice typing only kept the first word.
-        val fieldText = com.nuvio.tv.ui.components.rememberImeSafeText(query)
-        OutlinedTextField(
-            value = fieldText.value,
-            onValueChange = { fieldText.onEdit(it, onQueryChanged) },
+        // A classic Android text box, not a Compose one: the remote's microphone button types through
+        // Google's voice panel, which pauses the app, and Compose text boxes drop what it sends back
+        // (the in-app mic button worked, the remote's didn't). Every other app uses this kind.
+        var isFieldFocused by remember { mutableStateOf(false) }
+        SearchEditText(
+            query = query,
+            onQueryChanged = onQueryChanged,
+            onSubmit = onSubmit,
+            canFocus = isScreenActive,
+            isRtl = isRtl,
+            onFocusChanged = { focused ->
+                isFieldFocused = focused
+                onSearchFieldFocusChanged(focused)
+            },
+            onMoveDown = {
+                if (canMoveToResults) { onMoveToResults(); true } else false
+            },
+            onClearHistoryKey = {
+                if (clearHistoryFocusRequester != null) {
+                    runCatching { clearHistoryFocusRequester.requestFocus() }
+                    true
+                } else false
+            },
             modifier = Modifier
                 .weight(1f)
+                .height(56.dp)
                 .focusRequester(searchFocusRequester)
-                .focusProperties {
-                    canFocus = isScreenActive
-                }
-                .onFocusChanged { focusState ->
-                    onSearchFieldFocusChanged(focusState.isFocused)
-                }
-                .onPreviewKeyEvent { keyEvent ->
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_ENTER,
-                        KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                                onSubmit()
-                            }
-                            return@onPreviewKeyEvent true
-                        }
-
-                        KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (canMoveToResults) {
-                                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                                    keyboardController?.hide()
-                                    onMoveToResults()
-                                }
-                                return@onPreviewKeyEvent true
-                            }
-                        }
-
-                        else -> {
-                            val clearHistoryKey = RtlKeyUtils.getClearHistoryDpadKey(isRtl)
-                            if (keyEvent.nativeKeyEvent.keyCode == clearHistoryKey) {
-                                if (clearHistoryFocusRequester != null) {
-                                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                                        keyboardController?.hide()
-                                        runCatching { clearHistoryFocusRequester.requestFocus() }
-                                    }
-                                    return@onPreviewKeyEvent true
-                                }
-                            }
-                        }
-                    }
-                    false
-                },
-            keyboardOptions = KeyboardOptions.Default.copy(
-                 imeAction = ImeAction.Done,
-                 autoCorrectEnabled = false
-             ),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    onSubmit()
-                    keyboardController?.hide()
-                }
-            ),
-            singleLine = true,
-            shape = RoundedCornerShape(NuvioTheme.radii.md),
-            placeholder = {
-                Text(
-                    text = stringResource(R.string.search_placeholder),
-                    color = NuvioTheme.colors.TextTertiary
+                .border(
+                    width = if (isFieldFocused) NuvioTheme.spacing.xxs else NuvioTheme.spacing.hairline,
+                    color = if (isFieldFocused) NuvioTheme.colors.FocusRing else NuvioTheme.colors.Border,
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
                 )
-            },
-            textStyle = TextStyle(
-                textDirection = TextDirection.Content
-            ),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = NuvioTheme.colors.BackgroundCard,
-                unfocusedContainerColor = NuvioTheme.colors.BackgroundCard,
-                focusedIndicatorColor = NuvioTheme.colors.FocusRing,
-                unfocusedIndicatorColor = NuvioTheme.colors.Border,
-                focusedTextColor = NuvioTheme.colors.TextPrimary,
-                unfocusedTextColor = NuvioTheme.colors.TextPrimary,
-                cursorColor = NuvioTheme.colors.FocusRing
-            )
+                .background(
+                    color = NuvioTheme.colors.BackgroundCard,
+                    shape = RoundedCornerShape(NuvioTheme.radii.md)
+                )
         )
 
         // Clear button, requested in review. Placed beside the field rather than as a trailing
@@ -1460,4 +1412,132 @@ private fun SearchInputField(
             }
         }
     }
+}
+
+/**
+ * The search box as an Android EditText. Text typed or spoken (keyboard, keyboard mic, the
+ * remote's microphone button) lands here and is passed on; [query] changes from outside (voice
+ * button, recent searches, clear) are shown without fighting what is being typed.
+ */
+@Composable
+private fun SearchEditText(
+    query: String,
+    onQueryChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+    canFocus: Boolean,
+    isRtl: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    onMoveDown: () -> Boolean,
+    onClearHistoryKey: () -> Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val textColor = NuvioTheme.colors.TextPrimary
+    val hintColor = NuvioTheme.colors.TextTertiary
+    val cursorColor = NuvioTheme.colors.FocusRing
+    val hint = stringResource(R.string.search_placeholder)
+    val currentOnQueryChanged by androidx.compose.runtime.rememberUpdatedState(onQueryChanged)
+    val currentOnSubmit by androidx.compose.runtime.rememberUpdatedState(onSubmit)
+    val currentOnFocusChanged by androidx.compose.runtime.rememberUpdatedState(onFocusChanged)
+    val currentOnMoveDown by androidx.compose.runtime.rememberUpdatedState(onMoveDown)
+    val currentOnClearHistoryKey by androidx.compose.runtime.rememberUpdatedState(onClearHistoryKey)
+    // What this box itself last sent, so the same text coming back isn't written over the cursor.
+    val sent = remember { mutableListOf<String>() }
+
+    androidx.compose.ui.viewinterop.AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            android.widget.EditText(ctx).apply {
+                background = null
+                setPadding(
+                    (16 * resources.displayMetrics.density).toInt(), 0,
+                    (16 * resources.displayMetrics.density).toInt(), 0
+                )
+                gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+                textDirection = android.view.View.TEXT_DIRECTION_FIRST_STRONG
+                isSingleLine = true
+                maxLines = 1
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
+                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                textSize = 18f
+                setTextColor(textColor.toArgb())
+                setHintTextColor(hintColor.toArgb())
+                this.hint = hint
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cursorColor.toArgb())
+                        setSize((2 * resources.displayMetrics.density).toInt(), 0)
+                    }
+                }
+                setText(query)
+                setSelection(text.length)
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        val value = s?.toString().orEmpty()
+                        if (sent.lastOrNull() == value) return
+                        sent.add(value)
+                        if (sent.size > 8) sent.removeAt(0)
+                        currentOnQueryChanged(value)
+                    }
+                })
+                setOnEditorActionListener { v, actionId, event ->
+                    val isEnterKey = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                        actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE || isEnterKey
+                    ) {
+                        currentOnSubmit()
+                        hideKeyboard(v)
+                        true
+                    } else false
+                }
+                setOnKeyListener { v, keyCode, event ->
+                    val down = event.action == KeyEvent.ACTION_DOWN
+                    when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_DOWN -> {
+                            if (down) {
+                                if (currentOnMoveDown()) { hideKeyboard(v); true } else false
+                            } else false
+                        }
+                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                            if (down) { currentOnSubmit() }
+                            true
+                        }
+                        RtlKeyUtils.getClearHistoryDpadKey(isRtl) -> {
+                            // Only when the cursor is at the start, so Left still moves the cursor.
+                            val atEdge = if (isRtl) selectionStart >= text.length else selectionStart <= 0
+                            if (!atEdge) false
+                            else if (down) {
+                                if (currentOnClearHistoryKey()) { hideKeyboard(v); true } else false
+                            } else true
+                        }
+                        else -> false
+                    }
+                }
+                setOnFocusChangeListener { v, hasFocus ->
+                    if (!hasFocus) hideKeyboard(v)
+                    currentOnFocusChanged(hasFocus)
+                }
+            }
+        },
+        update = { edit ->
+            edit.isFocusable = canFocus
+            edit.isFocusableInTouchMode = canFocus
+            val shown = edit.text?.toString().orEmpty()
+            if (query != shown && query !in sent) {
+                sent.clear()
+                sent.add(query)
+                edit.setText(query)
+                edit.setSelection(query.length)
+            }
+        }
+    )
+}
+
+private fun hideKeyboard(v: android.view.View) {
+    val imm = v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+        as? android.view.inputmethod.InputMethodManager
+    imm?.hideSoftInputFromWindow(v.windowToken, 0)
 }
