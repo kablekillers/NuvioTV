@@ -1395,7 +1395,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        android.util.Log.i("KkVoice", "activity resumed")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("activity resumed")
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
         memberAccessRepository.refreshIfStale()
         lifecycleScope.launch {
@@ -1415,7 +1415,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        android.util.Log.i("KkVoice", "new intent action=${intent.action} query=${intent.getStringExtra(android.app.SearchManager.QUERY)?.length ?: -1} chars")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("new intent action=${intent.action} query=${intent.getStringExtra(android.app.SearchManager.QUERY)?.length ?: -1} chars")
         setIntent(intent)
         captureDeepLinkIntent(intent)
         captureVoiceSearchIntent(intent)
@@ -1429,7 +1429,7 @@ open class MainActivity : ComponentActivity() {
             action != "com.google.android.gms.actions.SEARCH_ACTION" &&
             action != android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH
         ) return
-        android.util.Log.i("KkVoice", "search intent $action")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("search intent $action")
         val query = intent.getStringExtra(android.app.SearchManager.QUERY)
             ?: intent.getStringExtra("query")
             ?: ""
@@ -1440,7 +1440,7 @@ open class MainActivity : ComponentActivity() {
 
     // The remote's search button (some remotes send it instead of a spoken search): open search.
     override fun onSearchRequested(): Boolean {
-        android.util.Log.i("KkVoice", "onSearchRequested")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("onSearchRequested")
         com.nuvio.tv.ui.screens.search.VoiceSearchInbox.post("")
         return true
     }
@@ -1459,7 +1459,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        android.util.Log.i("KkVoice", "activity paused")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("activity paused")
         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = false
     }
 
@@ -1474,13 +1474,13 @@ open class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        android.util.Log.i("KkVoice", "window focus=$hasFocus")
+        com.nuvio.tv.core.report.KkVoiceTrace.log("window focus=$hasFocus")
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Voice-typing diagnosis: which keys the remote's mic button sends (not D-pad/OK).
         if (event.keyCode !in KK_QUIET_KEYS) {
-            android.util.Log.i("KkVoice", "key ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action} repeat=${event.repeatCount}")
+            com.nuvio.tv.core.report.KkVoiceTrace.log("key ${KeyEvent.keyCodeToString(event.keyCode)} action=${event.action} repeat=${event.repeatCount}")
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (longPressBackHeld.value) {
