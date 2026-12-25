@@ -58,6 +58,10 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.38" to listOf(
+            "Select anyone in a movie or show's Cast row to see every movie and show they've been in.",
+            "Crash reports now say what the app was doing in the background, to track down the remaining closes on onn boxes.",
+        ),
         "1.1.37" to listOf(
             "Voice typing with the remote's microphone now fills in the search box (hold the mic while you talk).",
             "Sync by ear works with the remote again: Heard is selected when it opens, and Left/Right move between Heard, Saw and Done.",
