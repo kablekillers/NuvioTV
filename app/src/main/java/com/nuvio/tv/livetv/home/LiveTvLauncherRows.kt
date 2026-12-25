@@ -432,6 +432,7 @@ object LiveTvLauncherRows {
 /** Wakes the app to bring the launcher rows up to date (a new show, a new score). */
 class LauncherRowsReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
+        com.nuvio.tv.core.performance.AppForeground.noteHiddenWork("row")
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {

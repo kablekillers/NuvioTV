@@ -37,6 +37,30 @@ object AppForeground : Application.ActivityLifecycleCallbacks {
         private set
     private var lastSummary: String? = null
 
+    // What the app did while it was out of sight, so a "binder traffic during cached" report says
+    // what was still going on: when it left the screen, launcher pictures read, launcher row
+    // updates, Continue Watching jobs, and whether Music was opened in this run.
+    @Volatile private var hiddenAtSec: Long = 0L
+    private val hiddenPics = java.util.concurrent.atomic.AtomicInteger(0)
+    private val hiddenRows = java.util.concurrent.atomic.AtomicInteger(0)
+    private val hiddenJobs = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var musicOpened = false
+    @Volatile private var lastHiddenWriteMs = 0L
+
+    /** Background work happened ("pic", "row" or "job"). Written down at most every 20 s. */
+    fun noteHiddenWork(kind: String) {
+        if (_visible.value) return
+        when (kind) {
+            "pic" -> hiddenPics.incrementAndGet()
+            "row" -> hiddenRows.incrementAndGet()
+            "job" -> hiddenJobs.incrementAndGet()
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastHiddenWriteMs < 20_000L) return
+        lastHiddenWriteMs = now
+        writeSummary()
+    }
+
     fun install(app: Application) {
         if (installed) return
         installed = true
@@ -55,6 +79,7 @@ object AppForeground : Application.ActivityLifecycleCallbacks {
         val name = route.orEmpty().substringBefore('?').substringBefore('/').substringBefore('{')
             .ifBlank { "home" }.take(40)
         if (name == screen) return
+        if (name.startsWith("music")) musicOpened = true
         screen = name
         writeSummary()
     }
@@ -75,7 +100,18 @@ object AppForeground : Application.ActivityLifecycleCallbacks {
     private fun writeSummary() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val ctx = appContext ?: return
-        val text = "screen=$screen;music=${if (musicPlaying) 1 else 0};shown=${if (_visible.value) 1 else 0}"
+        val text = buildString {
+            append("screen=").append(screen.take(24))
+            append(";music=").append(if (musicPlaying) 1 else 0)
+            append(";shown=").append(if (_visible.value) 1 else 0)
+            if (hiddenAtSec > 0 && !_visible.value) {
+                append(";hid=").append(hiddenAtSec)
+                append(";pic=").append(hiddenPics.get())
+                append(";row=").append(hiddenRows.get())
+                append(";job=").append(hiddenJobs.get())
+            }
+            if (musicOpened) append(";mopen=1")
+        }
         synchronized(this) {
             if (text == lastSummary) return
             lastSummary = text
@@ -94,7 +130,13 @@ object AppForeground : Application.ActivityLifecycleCallbacks {
 
     override fun onActivityStopped(activity: Activity) {
         started = (started - 1).coerceAtLeast(0)
-        if (started == 0 && _visible.value) { _visible.value = false; writeSummary() }
+        if (started == 0 && _visible.value) {
+            _visible.value = false
+            hiddenAtSec = System.currentTimeMillis() / 1000
+            hiddenPics.set(0); hiddenRows.set(0); hiddenJobs.set(0)
+            lastHiddenWriteMs = android.os.SystemClock.elapsedRealtime()
+            writeSummary()
+        }
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

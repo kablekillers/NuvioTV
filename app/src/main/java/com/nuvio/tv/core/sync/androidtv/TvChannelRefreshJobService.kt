@@ -45,6 +45,7 @@ class TvChannelRefreshJobService : JobService() {
     private var jobScope: CoroutineScope? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
+        com.nuvio.tv.core.performance.AppForeground.noteHiddenWork("job")
         val entryPoint = EntryPointAccessors.fromApplication(
             applicationContext, TvChannelJobEntryPoint::class.java
         )

@@ -123,6 +123,7 @@ class LauncherImageProvider : ContentProvider() {
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         val name = uri.lastPathSegment ?: throw FileNotFoundException()
         if (!LauncherImages.isCardName(name)) throw FileNotFoundException()
+        com.nuvio.tv.core.performance.AppForeground.noteHiddenWork("pic")
         val f = File(File(context!!.cacheDir, "launcher_img"), name)
         if (!f.exists()) throw FileNotFoundException()
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)

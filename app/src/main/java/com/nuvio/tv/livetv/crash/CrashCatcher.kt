@@ -399,6 +399,13 @@ object CrashCatcher {
             }}")
             note["screen"]?.takeIf { it.isNotBlank() }?.let { appendLine("Screen: $it") }
             if (musicWasPlaying) appendLine("Music was playing")
+            note["hid"]?.toLongOrNull()?.let { hidSec ->
+                val mins = ((last.timestamp / 1000 - hidSec) / 60).coerceAtLeast(0)
+                appendLine("Left the screen: $mins min before Android closed it")
+                appendLine("While out of sight: ${note["pic"] ?: "0"} launcher pictures read, " +
+                    "${note["row"] ?: "0"} launcher row updates, ${note["job"] ?: "0"} Continue Watching updates (counted up to the last 20 s)")
+            }
+            if (note["mopen"] == "1") appendLine("Music was opened in this run")
             appendLine("App memory: ${last.pss / 1024} MB used, ${last.rss / 1024} MB total")
             runCatching {
                 val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
