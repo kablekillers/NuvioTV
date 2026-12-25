@@ -645,7 +645,6 @@ data class TmdbRecommendationResult(
 // ── Person / Cast Detail DTOs ──
 
 @JsonClass(generateAdapter = true)
-@JsonClass(generateAdapter = true)
 data class TmdbPersonSearchResponse(
     @Json(name = "results") val results: List<TmdbPersonSearchResult>? = null
 )
@@ -657,6 +656,7 @@ data class TmdbPersonSearchResult(
     @Json(name = "profile_path") val profilePath: String? = null
 )
 
+@JsonClass(generateAdapter = true)
 data class TmdbPersonResponse(
     @Json(name = "id") val id: Int,
     @Json(name = "name") val name: String? = null,
