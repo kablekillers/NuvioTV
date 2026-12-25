@@ -23,6 +23,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1416,9 +1419,15 @@ private fun SearchInputField(
 }
 
 /**
- * The search box as an Android EditText. Text typed or spoken (keyboard, keyboard mic, the
- * remote's microphone button) lands here and is passed on; [query] changes from outside (voice
- * button, recent searches, clear) are shown without fighting what is being typed.
+ * The search box: a real Android EditText laid over this spot, added straight to the window
+ * (beside the Compose screen, not inside it). Google TV's voice typing from the remote's mic looks
+ * for the focused text box in the window's view tree; a box inside Compose isn't found there
+ * ("Virtual view pointing to its host" in the log), so the spoken words never came back. Every
+ * other app's box is a plain view like this one.
+ *
+ * The Compose spot underneath keeps the border, takes Compose focus (and hands it to the box),
+ * and tells the box where to sit. Text typed or spoken lands in the box and is passed on;
+ * [query] changes from outside (voice button, recent searches, clear) are shown in it.
  */
 @Composable
 private fun SearchEditText(
@@ -1441,130 +1450,195 @@ private fun SearchEditText(
     val currentOnFocusChanged by androidx.compose.runtime.rememberUpdatedState(onFocusChanged)
     val currentOnMoveDown by androidx.compose.runtime.rememberUpdatedState(onMoveDown)
     val currentOnClearHistoryKey by androidx.compose.runtime.rememberUpdatedState(onClearHistoryKey)
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val spotFocus = remember { FocusRequester() }
+    // Set while focus is being moved off the box on purpose, so the spot doesn't hand it back.
+    val leavingUntil = remember { longArrayOf(0L) }
     // What this box itself last sent, so the same text coming back isn't written over the cursor.
     val sent = remember { mutableListOf<String>() }
+    val content = remember(hostView) {
+        hostView.rootView.findViewById<android.view.ViewGroup>(android.R.id.content)
+    }
 
-    androidx.compose.ui.viewinterop.AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            object : android.widget.EditText(ctx) {
-                // Voice-typing diagnosis: what the keyboard / Google voice sends into the box.
-                override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
-                    val base = super.onCreateInputConnection(outAttrs) ?: run {
-                        com.nuvio.tv.core.report.KkVoiceTrace.log("box: no input connection")
-                        return null
+    fun moveOff(direction: androidx.compose.ui.focus.FocusDirection, v: android.view.View) {
+        leavingUntil[0] = android.os.SystemClock.uptimeMillis() + 400
+        runCatching { spotFocus.requestFocus() }
+        val moved = runCatching { focusManager.moveFocus(direction) }.getOrDefault(false)
+        if (moved) hideKeyboard(v) else { leavingUntil[0] = 0L; v.requestFocus() }
+    }
+
+    val edit = remember(hostView) {
+        object : android.widget.EditText(hostView.context) {
+            // Voice-typing diagnosis: what the keyboard / Google voice sends into the box.
+            override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+                val base = super.onCreateInputConnection(outAttrs) ?: return null
+                com.nuvio.tv.core.report.KkVoiceTrace.log("box: input connection opened")
+                return object : android.view.inputmethod.InputConnectionWrapper(base, true) {
+                    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+                        super.commitText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: commitText ${text?.length ?: 0} chars -> $it") }
+                    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
+                        super.setComposingText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: composing ${text?.length ?: 0} chars -> $it") }
+                    override fun closeConnection() {
+                        com.nuvio.tv.core.report.KkVoiceTrace.log("box: connection closed")
+                        super.closeConnection()
                     }
-                    com.nuvio.tv.core.report.KkVoiceTrace.log("box: input connection opened")
-                    return object : android.view.inputmethod.InputConnectionWrapper(base, true) {
-                        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-                            super.commitText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: commitText ${text?.length ?: 0} chars -> $it") }
-                        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
-                            super.setComposingText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: composing ${text?.length ?: 0} chars -> $it") }
-                        override fun finishComposingText(): Boolean =
-                            super.finishComposingText().also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: finishComposing -> $it") }
-                        override fun performPrivateCommand(action: String?, data: android.os.Bundle?): Boolean =
-                            super.performPrivateCommand(action, data).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: private $action") }
-                        override fun performEditorAction(editorAction: Int): Boolean =
-                            super.performEditorAction(editorAction).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: editorAction $editorAction") }
-                        override fun closeConnection() {
-                            com.nuvio.tv.core.report.KkVoiceTrace.log("box: connection closed")
-                            super.closeConnection()
+                }
+            }
+            override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                super.onWindowFocusChanged(hasWindowFocus)
+                com.nuvio.tv.core.report.KkVoiceTrace.log("box: window focus=$hasWindowFocus focused=$isFocused")
+            }
+        }.apply {
+            background = null
+            val density = resources.displayMetrics.density
+            setPadding((16 * density).toInt(), 0, (16 * density).toInt(), 0)
+            gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            textDirection = android.view.View.TEXT_DIRECTION_FIRST_STRONG
+            isSingleLine = true
+            maxLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            textSize = 18f
+            setTextColor(textColor.toArgb())
+            setHintTextColor(hintColor.toArgb())
+            this.hint = hint
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cursorColor.toArgb())
+                    setSize((2 * density).toInt(), 0)
+                }
+            }
+            setText(query)
+            setSelection(text.length)
+            visibility = android.view.View.INVISIBLE
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    val value = s?.toString().orEmpty()
+                    com.nuvio.tv.core.report.KkVoiceTrace.log("box: text now ${value.length} chars")
+                    if (sent.lastOrNull() == value) return
+                    sent.add(value)
+                    if (sent.size > 8) sent.removeAt(0)
+                    currentOnQueryChanged(value)
+                }
+            })
+            setOnEditorActionListener { v, actionId, event ->
+                val isEnterKey = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE || isEnterKey
+                ) {
+                    currentOnSubmit()
+                    hideKeyboard(v)
+                    true
+                } else false
+            }
+            setOnKeyListener { v, keyCode, event ->
+                val down = event.action == KeyEvent.ACTION_DOWN
+                val atStart = selectionStart <= 0 && selectionEnd <= 0
+                val atEnd = selectionStart >= text.length
+                when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (down) {
+                            if (currentOnMoveDown()) hideKeyboard(v)
+                            else moveOff(androidx.compose.ui.focus.FocusDirection.Down, v)
                         }
-                    }
-                }
-                override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-                    super.onWindowFocusChanged(hasWindowFocus)
-                    com.nuvio.tv.core.report.KkVoiceTrace.log("box: window focus=$hasWindowFocus focused=$isFocused")
-                }
-            }.apply {
-                background = null
-                setPadding(
-                    (16 * resources.displayMetrics.density).toInt(), 0,
-                    (16 * resources.displayMetrics.density).toInt(), 0
-                )
-                gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
-                textDirection = android.view.View.TEXT_DIRECTION_FIRST_STRONG
-                isSingleLine = true
-                maxLines = 1
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                    android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
-                    android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
-                textSize = 18f
-                setTextColor(textColor.toArgb())
-                setHintTextColor(hintColor.toArgb())
-                this.hint = hint
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                    textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(cursorColor.toArgb())
-                        setSize((2 * resources.displayMetrics.density).toInt(), 0)
-                    }
-                }
-                setText(query)
-                setSelection(text.length)
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: android.text.Editable?) {
-                        val value = s?.toString().orEmpty()
-                        com.nuvio.tv.core.report.KkVoiceTrace.log("box: text now ${value.length} chars")
-                        if (sent.lastOrNull() == value) return
-                        sent.add(value)
-                        if (sent.size > 8) sent.removeAt(0)
-                        currentOnQueryChanged(value)
-                    }
-                })
-                setOnEditorActionListener { v, actionId, event ->
-                    val isEnterKey = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                        actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE || isEnterKey
-                    ) {
-                        currentOnSubmit()
-                        hideKeyboard(v)
                         true
-                    } else false
-                }
-                setOnKeyListener { v, keyCode, event ->
-                    val down = event.action == KeyEvent.ACTION_DOWN
-                    when (keyCode) {
-                        KeyEvent.KEYCODE_DPAD_DOWN -> {
-                            if (down) {
-                                if (currentOnMoveDown()) { hideKeyboard(v); true } else false
-                            } else false
-                        }
-                        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                            if (down) { currentOnSubmit() }
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (down) moveOff(androidx.compose.ui.focus.FocusDirection.Up, v)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val atEdge = if (isRtl) atEnd else atStart
+                        if (!atEdge) false
+                        else {
+                            if (down && !(RtlKeyUtils.getClearHistoryDpadKey(isRtl) == keyCode && currentOnClearHistoryKey())) {
+                                moveOff(androidx.compose.ui.focus.FocusDirection.Left, v)
+                            } else if (down) hideKeyboard(v)
                             true
                         }
-                        RtlKeyUtils.getClearHistoryDpadKey(isRtl) -> {
-                            // Only when the cursor is at the start, so Left still moves the cursor.
-                            val atEdge = if (isRtl) selectionStart >= text.length else selectionStart <= 0
-                            if (!atEdge) false
-                            else if (down) {
-                                if (currentOnClearHistoryKey()) { hideKeyboard(v); true } else false
-                            } else true
-                        }
-                        else -> false
                     }
-                }
-                setOnFocusChangeListener { v, hasFocus ->
-                    com.nuvio.tv.core.report.KkVoiceTrace.log("box: focus=$hasFocus")
-                    if (!hasFocus) hideKeyboard(v)
-                    currentOnFocusChanged(hasFocus)
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val atEdge = if (isRtl) atStart else atEnd
+                        if (!atEdge) false
+                        else {
+                            if (down && !(RtlKeyUtils.getClearHistoryDpadKey(isRtl) == keyCode && currentOnClearHistoryKey())) {
+                                moveOff(androidx.compose.ui.focus.FocusDirection.Right, v)
+                            } else if (down) hideKeyboard(v)
+                            true
+                        }
+                    }
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (down) currentOnSubmit()
+                        true
+                    }
+                    else -> false
                 }
             }
-        },
-        update = { edit ->
-            edit.isFocusable = canFocus
-            edit.isFocusableInTouchMode = canFocus
-            val shown = edit.text?.toString().orEmpty()
-            if (query != shown && query !in sent) {
-                sent.clear()
-                sent.add(query)
-                edit.setText(query)
-                edit.setSelection(query.length)
+            setOnFocusChangeListener { v, hasFocus ->
+                com.nuvio.tv.core.report.KkVoiceTrace.log("box: focus=$hasFocus")
+                if (!hasFocus) hideKeyboard(v)
+                currentOnFocusChanged(hasFocus)
             }
         }
+    }
+
+    androidx.compose.runtime.DisposableEffect(content, edit) {
+        content?.addView(edit, android.widget.FrameLayout.LayoutParams(0, 0))
+        onDispose {
+            hideKeyboard(edit)
+            content?.removeView(edit)
+        }
+    }
+
+    // Keep the box's text in step with the screen's query.
+    androidx.compose.runtime.SideEffect {
+        edit.isFocusable = canFocus
+        edit.isFocusableInTouchMode = canFocus
+        val shown = edit.text?.toString().orEmpty()
+        if (query != shown && query !in sent) {
+            sent.clear()
+            sent.add(query)
+            edit.setText(query)
+            edit.setSelection(query.length)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .focusRequester(spotFocus)
+            .onGloballyPositioned { coords ->
+                val bounds = coords.boundsInWindow()
+                val host = content ?: return@onGloballyPositioned
+                val origin = IntArray(2)
+                host.getLocationInWindow(origin)
+                val w = bounds.width.toInt()
+                val h = bounds.height.toInt()
+                if (w <= 0 || h <= 0 || !coords.isAttached) {
+                    edit.visibility = android.view.View.INVISIBLE
+                    return@onGloballyPositioned
+                }
+                val lp = edit.layoutParams
+                if (lp != null && (lp.width != w || lp.height != h)) {
+                    lp.width = w
+                    lp.height = h
+                    edit.layoutParams = lp
+                }
+                edit.x = bounds.left - origin[0]
+                edit.y = bounds.top - origin[1]
+                edit.visibility = android.view.View.VISIBLE
+            }
+            .onFocusChanged { state ->
+                // Compose focus reaching this spot goes on to the real box.
+                if (state.isFocused && canFocus &&
+                    android.os.SystemClock.uptimeMillis() >= leavingUntil[0]
+                ) edit.post { edit.requestFocus() }
+            }
+            .focusable(enabled = canFocus)
     )
 }
 
