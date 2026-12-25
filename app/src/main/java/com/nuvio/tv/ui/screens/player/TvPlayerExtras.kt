@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -137,6 +138,8 @@ internal object TvPlayerExtras {
     private val _syncByEarFocusTick = kotlinx.coroutines.flow.MutableStateFlow(0)
     val syncByEarFocusTick: kotlinx.coroutines.flow.StateFlow<Int> = _syncByEarFocusTick
     fun focusSyncByEar() { _syncByEarFocusTick.value++ }
+    /** True while one of Sync by ear's buttons has the remote's focus. */
+    @Volatile var syncByEarHasFocus: Boolean = false
 }
 
 /**
@@ -477,7 +480,13 @@ internal fun SyncByEarOverlay(viewModel: PlayerViewModel) {
                 textAlign = TextAlign.Center,
                 fontSize = 15.sp,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                onDispose { TvPlayerExtras.syncByEarHasFocus = false }
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.onFocusChanged { TvPlayerExtras.syncByEarHasFocus = it.hasFocus },
+            ) {
                 SyncByEarCard("Heard", heardAt != null, Modifier.focusRequester(heardFocus)) {
                     result = null
                     heardAt = timeline.currentPosition

@@ -688,6 +688,8 @@ fun PlayerScreen(
                 // Sync by ear is open but a press reached the player (none of its buttons had
                 // focus): don't seek or pause, select its buttons instead.
                 if (TvPlayerExtras.syncByEarOpen.value) {
+                    // Its buttons have focus: let the remote move between them, no seeking.
+                    if (TvPlayerExtras.syncByEarHasFocus) return@onKeyEvent false
                     if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) TvPlayerExtras.focusSyncByEar()
                     return@onKeyEvent true
                 }
