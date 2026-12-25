@@ -1278,6 +1278,25 @@ class TmdbMetadataService(
         )
     }
 
+    private val personIdByName = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    /**
+     * Finds a cast member's TMDB id from their name, for cast lists from add-ons (which carry no
+     * TMDB id). When the add-on gave a TMDB photo, the person with that photo wins; otherwise
+     * an exact name match, then TMDB's top result.
+     */
+    suspend fun findPersonId(name: String, photo: String? = null): Int? = withContext(ioDispatcher) {
+        val cleanName = name.trim().takeIf { it.isNotEmpty() } ?: return@withContext null
+        personIdByName[cleanName.lowercase()]?.let { return@withContext it }
+        val results = runCatching { tmdbApi.searchPerson(cleanName, TMDB_API_KEY).body()?.results }
+            .getOrNull().orEmpty()
+        val photoFile = photo?.substringAfterLast('/')?.takeIf { it.contains('.') }
+        val picked = results.firstOrNull { photoFile != null && it.profilePath?.endsWith(photoFile) == true }
+            ?: results.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+            ?: results.firstOrNull()
+        picked?.id?.also { personIdByName[cleanName.lowercase()] = it }
+    }
+
     suspend fun fetchPersonDetail(
         personId: Int,
         preferCrewCredits: Boolean? = null,

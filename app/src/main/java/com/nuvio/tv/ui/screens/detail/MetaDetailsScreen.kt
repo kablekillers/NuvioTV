@@ -1073,6 +1073,7 @@ fun MetaDetailsScreen(
                     restoreSharedTrailerFocusToken = restoreSharedTrailerFocusToken,
                     onSharedTrailerFocusRestored = { restoreSharedTrailerFocusToken = 0 },
                     onNavigateToCastDetail = onNavigateToCastDetail,
+                    findCastPersonId = viewModel::findCastPersonId,
                     onNavigateToTmdbEntityBrowse = onNavigateToTmdbEntityBrowse,
                     onNavigateToDetail = onNavigateToDetail,
                     onPosterLongPress = { item -> viewModel.posterOptions.show(item, null) }
@@ -1287,6 +1288,7 @@ private fun MetaDetailsContent(
     restoreSharedTrailerFocusToken: Int,
     onSharedTrailerFocusRestored: () -> Unit,
     onNavigateToCastDetail: (personId: Int, personName: String, preferCrew: Boolean) -> Unit = { _, _, _ -> },
+    findCastPersonId: suspend (com.nuvio.tv.domain.model.MetaCastMember) -> Int? = { it.tmdbId },
     onNavigateToTmdbEntityBrowse: (entityKind: String, entityId: Int, entityName: String, sourceType: String) -> Unit = { _, _, _, _ -> },
     onNavigateToDetail: (itemId: String, itemType: String, addonBaseUrl: String?) -> Unit = { _, _, _ -> },
     onPosterLongPress: (MetaPreview) -> Unit = {}
@@ -2701,12 +2703,15 @@ private fun MetaDetailsContent(
                                     },
                                     windowResetKey = meta.id,
                                     onCastMemberClick = { member ->
-                                        member.tmdbId?.let { id ->
-                                            markCastMemberRestore(id)
-                                            val preferCrew = member.character.equals("Creator", ignoreCase = true) ||
-                                                member.character.equals("Director", ignoreCase = true) ||
-                                                member.character.equals("Writer", ignoreCase = true)
-                                            onNavigateToCastDetail(id, member.name, preferCrew)
+                                        // Add-on cast has no TMDB id: find the person by name first.
+                                        coroutineScope.launch {
+                                            findCastPersonId(member)?.let { id ->
+                                                markCastMemberRestore(id)
+                                                val preferCrew = member.character.equals("Creator", ignoreCase = true) ||
+                                                    member.character.equals("Director", ignoreCase = true) ||
+                                                    member.character.equals("Writer", ignoreCase = true)
+                                                onNavigateToCastDetail(id, member.name, preferCrew)
+                                            }
                                         }
                                     },
                                     modifier = Modifier.onSizeChanged { castSectionHeightPx = it.height }

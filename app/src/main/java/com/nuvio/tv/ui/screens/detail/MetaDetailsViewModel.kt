@@ -390,6 +390,10 @@ class MetaDetailsViewModel @Inject constructor(
         }
     }
 
+    /** A cast member's TMDB id, looked up by name when the add-on didn't include one. */
+    suspend fun findCastPersonId(member: com.nuvio.tv.domain.model.MetaCastMember): Int? =
+        member.tmdbId?.takeIf { it > 0 } ?: tmdbMetadataService.findPersonId(member.name, member.photo)
+
     fun onEvent(event: MetaDetailsEvent) {
         when (event) {
             is MetaDetailsEvent.OnSeasonSelected -> selectSeason(event.season)
