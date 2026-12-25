@@ -309,6 +309,7 @@ fun SearchScreen(
     LaunchedEffect(remoteVoice) {
         if (remoteVoice == null || VoiceSearchInbox.musicSearchShowing) return@LaunchedEffect
         val spoken = VoiceSearchInbox.take() ?: return@LaunchedEffect
+        android.util.Log.i("KkVoice", "search screen got a spoken search, ${spoken.length} chars")
         if (spoken.isNotBlank()) onVoiceQueryResultState.value(spoken)
         else if (isVoiceSearchAvailable) launchVoiceSearch()
     }
@@ -1446,7 +1447,36 @@ private fun SearchEditText(
     androidx.compose.ui.viewinterop.AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            android.widget.EditText(ctx).apply {
+            object : android.widget.EditText(ctx) {
+                // Voice-typing diagnosis: what the keyboard / Google voice sends into the box.
+                override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
+                    val base = super.onCreateInputConnection(outAttrs) ?: run {
+                        android.util.Log.i("KkVoice", "box: no input connection")
+                        return null
+                    }
+                    android.util.Log.i("KkVoice", "box: input connection opened")
+                    return object : android.view.inputmethod.InputConnectionWrapper(base, true) {
+                        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
+                            super.commitText(text, newCursorPosition).also { android.util.Log.i("KkVoice", "box: commitText ${text?.length ?: 0} chars -> $it") }
+                        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
+                            super.setComposingText(text, newCursorPosition).also { android.util.Log.i("KkVoice", "box: composing ${text?.length ?: 0} chars -> $it") }
+                        override fun finishComposingText(): Boolean =
+                            super.finishComposingText().also { android.util.Log.i("KkVoice", "box: finishComposing -> $it") }
+                        override fun performPrivateCommand(action: String?, data: android.os.Bundle?): Boolean =
+                            super.performPrivateCommand(action, data).also { android.util.Log.i("KkVoice", "box: private $action") }
+                        override fun performEditorAction(editorAction: Int): Boolean =
+                            super.performEditorAction(editorAction).also { android.util.Log.i("KkVoice", "box: editorAction $editorAction") }
+                        override fun closeConnection() {
+                            android.util.Log.i("KkVoice", "box: connection closed")
+                            super.closeConnection()
+                        }
+                    }
+                }
+                override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+                    super.onWindowFocusChanged(hasWindowFocus)
+                    android.util.Log.i("KkVoice", "box: window focus=$hasWindowFocus focused=$isFocused")
+                }
+            }.apply {
                 background = null
                 setPadding(
                     (16 * resources.displayMetrics.density).toInt(), 0,
@@ -1477,6 +1507,7 @@ private fun SearchEditText(
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                     override fun afterTextChanged(s: android.text.Editable?) {
                         val value = s?.toString().orEmpty()
+                        android.util.Log.i("KkVoice", "box: text now ${value.length} chars")
                         if (sent.lastOrNull() == value) return
                         sent.add(value)
                         if (sent.size > 8) sent.removeAt(0)
@@ -1517,6 +1548,7 @@ private fun SearchEditText(
                     }
                 }
                 setOnFocusChangeListener { v, hasFocus ->
+                    android.util.Log.i("KkVoice", "box: focus=$hasFocus")
                     if (!hasFocus) hideKeyboard(v)
                     currentOnFocusChanged(hasFocus)
                 }
