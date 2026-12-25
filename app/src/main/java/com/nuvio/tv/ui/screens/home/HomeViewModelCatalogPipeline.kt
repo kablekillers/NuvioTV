@@ -774,6 +774,11 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             val placeholdersByKey = synchronized(catalogStateLock) {
                 placeholderDescriptors.associateBy { it.catalogKey }
             }
+            // Kable Killers - For you: directly under Continue Watching, above everything else.
+            // (It isn't one of the add-on catalogs in the Home order, so it goes in here.)
+            displayRows.firstOrNull { it.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID }
+                ?.takeIf { it.items.isNotEmpty() }
+                ?.let { add(HomeRow.Catalog(it)) }
             val addedCollectionIds = mutableSetOf<String>()
             collectionsCache.forEach { collection ->
                 val key = "collection_${collection.id}"

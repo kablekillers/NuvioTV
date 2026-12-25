@@ -120,7 +120,8 @@ class ScoutHomeRow @Inject constructor(
     fun row(): CatalogRow? {
         val list = picks.value
         if (list.isEmpty()) return null
-        val metas = list.map { it.toMetaPreview() }
+        // Wide cards on Home, like Kable Killers Mobile (the picks page keeps posters).
+        val metas = list.map { it.toMetaPreview(wide = true) }
         val shown = ContentFilterManager.instance?.filterItems(metas) ?: metas
         if (shown.isEmpty()) return null
         return CatalogRow(
@@ -141,7 +142,7 @@ class ScoutHomeRow @Inject constructor(
         private const val TAG = "ScoutHomeRow"
         const val ROW_ADDON_ID = "kk.scout"
         const val ROW_CATALOG_ID = "picked_for_you"
-        const val ROW_TITLE = "Kable Killers - Movies & shows for you"
+        const val ROW_TITLE = "Kable Killers - For you"
 
         @Volatile
         var instance: ScoutHomeRow? = null
@@ -152,13 +153,14 @@ class ScoutHomeRow @Inject constructor(
 private const val TMDB_IMAGES = "https://image.tmdb.org/t/p/"
 
 /** A pick as a TMDB catalog title (opens like any tmdb: item). */
-internal fun ScoutPick.toMetaPreview(): MetaPreview = MetaPreview(
+internal fun ScoutPick.toMetaPreview(wide: Boolean = false): MetaPreview = MetaPreview(
     id = "tmdb:$tmdbId",
     type = if (tv) ContentType.SERIES else ContentType.MOVIE,
     rawType = if (tv) "series" else "movie",
     name = name,
-    poster = posterPath?.let { TMDB_IMAGES + "w500" + it } ?: backdropPath?.let { TMDB_IMAGES + "w780" + it },
-    posterShape = PosterShape.POSTER,
+    poster = if (wide && backdropPath != null) TMDB_IMAGES + "w780" + backdropPath
+        else posterPath?.let { TMDB_IMAGES + "w500" + it } ?: backdropPath?.let { TMDB_IMAGES + "w780" + it },
+    posterShape = if (wide && backdropPath != null) PosterShape.LANDSCAPE else PosterShape.POSTER,
     background = backdropPath?.let { TMDB_IMAGES + "w1280" + it },
     logo = null,
     description = overview,

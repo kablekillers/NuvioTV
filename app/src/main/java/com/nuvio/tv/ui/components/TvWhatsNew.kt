@@ -155,7 +155,7 @@ internal object TvWhatsNewNotes {
             "Live TV: new Sports page (🏈 at the top of the guide) with scores and which channels show each game.",
             "Trailers from IMDb first, and trailer previews on cards.",
             "Subtitles while muted, and hold Down in the player to turn subtitles on or off.",
-            "Install Apps shows every app from the Kable Killers store. New Picked for you row and Send a report in Settings › About.",
+            "Install Apps shows every app from the Kable Killers store. New Kable Killers - For you row and Send a report in Settings › About.",
             "More work on Music closing the app on some Fire TV sticks.",
         ),
         "1.1.17" to listOf(

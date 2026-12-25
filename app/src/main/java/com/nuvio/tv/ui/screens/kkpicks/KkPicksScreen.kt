@@ -69,8 +69,8 @@ fun KkPicksScreen(
         item(key = "header") {
             Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    BrandWordmark(modifier = Modifier.height(34.dp))
-                    Text("picks", color = NuvioTheme.colors.TextSecondary, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    // Title: the Kable Killers wordmark.
+                    BrandWordmark(modifier = Modifier.height(38.dp))
                 }
                 Text(
                     "Picked from what this profile watches, saves and rates. Long-press a poster to rate it: Loved, Liked or Not for me.",
@@ -81,15 +81,30 @@ fun KkPicksScreen(
         state.stats?.let { stats ->
             item(key = "stats") { StatsStrip(stats) }
         }
-        if (state.forYou.isNotEmpty()) {
-            item(key = "for_you") {
+        // Movies and series picks, each in its own row.
+        val forYouMovies = state.forYou.filter { it.type != com.nuvio.tv.domain.model.ContentType.SERIES }
+        val forYouSeries = state.forYou.filter { it.type == com.nuvio.tv.domain.model.ContentType.SERIES }
+        if (forYouMovies.isNotEmpty()) {
+            item(key = "for_you_movies") {
                 PicksRow(
-                    key = "for_you",
-                    title = if (state.forYouIsGeneral) "Popular picks to get you started" else "For you",
-                    items = state.forYou,
+                    key = "for_you_movies",
+                    title = if (state.forYouIsGeneral) "Popular movies to get you started" else "Movies for you",
+                    items = forYouMovies,
                     onNavigateToDetail = onNavigateToDetail,
                     onRate = { rateTarget = it },
                     modifier = Modifier.focusRequester(firstRow),
+                )
+            }
+        }
+        if (forYouSeries.isNotEmpty()) {
+            item(key = "for_you_series") {
+                PicksRow(
+                    key = "for_you_series",
+                    title = if (state.forYouIsGeneral) "Popular series to get you started" else "Series for you",
+                    items = forYouSeries,
+                    onNavigateToDetail = onNavigateToDetail,
+                    onRate = { rateTarget = it },
+                    modifier = if (forYouMovies.isEmpty()) Modifier.focusRequester(firstRow) else Modifier,
                 )
             }
         }

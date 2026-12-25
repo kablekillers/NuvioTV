@@ -847,7 +847,9 @@ fun ClassicHomeContent(
                     CatalogRowSection(
                         catalogRow = catalogRow,
                         posterCardStyle = classicCatalogPosterCardStyle,
-                        showPosterLabels = uiState.posterLabelsEnabled,
+                        // Kable Killers - For you always shows titles under its wide cards.
+                        showPosterLabels = uiState.posterLabelsEnabled ||
+                            catalogRow.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID,
                         showImdbRatings = uiState.homeImdbRatingsVisibility.showRatings,
                         showAddonName = uiState.catalogAddonNameEnabled,
                         showCatalogTypeSuffix = uiState.catalogTypeSuffixEnabled,
