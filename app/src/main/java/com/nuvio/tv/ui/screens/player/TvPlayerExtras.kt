@@ -132,6 +132,11 @@ internal object TvPlayerExtras {
 
     fun openSyncByEar() { _syncByEarOpen.value = true }
     fun closeSyncByEar() { _syncByEarOpen.value = false }
+
+    /** Bumped when a remote press reaches the player while Sync by ear is open: focus its buttons. */
+    private val _syncByEarFocusTick = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val syncByEarFocusTick: kotlinx.coroutines.flow.StateFlow<Int> = _syncByEarFocusTick
+    fun focusSyncByEar() { _syncByEarFocusTick.value++ }
 }
 
 /**
@@ -420,7 +425,17 @@ internal fun SyncByEarOverlay(viewModel: PlayerViewModel) {
     var result by remember { mutableStateOf<String?>(null) }
     val heardFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { runCatching { heardFocus.requestFocus() } }
+    // Closing the subtitle menu hands focus back to the player a moment after this opens, which
+    // left none of the buttons selected (the remote did nothing). Ask again over a few frames,
+    // and whenever a press lands on the player while this is open.
+    val focusTick by TvPlayerExtras.syncByEarFocusTick.collectAsState()
+    LaunchedEffect(focusTick) {
+        repeat(6) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { heardFocus.requestFocus() }
+            kotlinx.coroutines.delay(60)
+        }
+    }
 
     fun finish() {
         val h = heardAt ?: return

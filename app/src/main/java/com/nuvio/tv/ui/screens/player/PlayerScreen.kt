@@ -685,6 +685,12 @@ fun PlayerScreen(
                 true
             }
             .onKeyEvent { keyEvent ->
+                // Sync by ear is open but a press reached the player (none of its buttons had
+                // focus): don't seek or pause, select its buttons instead.
+                if (TvPlayerExtras.syncByEarOpen.value) {
+                    if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) TvPlayerExtras.focusSyncByEar()
+                    return@onKeyEvent true
+                }
                 // KEY_UP confirm for Sync Line is consumed in onPreviewKeyEvent so it still
                 // runs after focus moves into the timing dialog.
                 if (uiState.showSubtitleDelayOverlay) {
