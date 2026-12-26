@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.40" to listOf(
+            "Voice typing with the remote's microphone now works in Search: select the search box, hold the mic and speak.",
+        ),
         "1.1.39" to listOf(
             "New Kable Killers - For you row under Continue Watching: picks just for this profile, learned from what it watches, saves and rates. Long-press a card for Loved, Liked or Not for me.",
             "See all on that row opens the Kable Killers page with movie and series picks, moods and genres.",
