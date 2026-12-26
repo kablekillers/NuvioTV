@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.41" to listOf(
+            "Voice typing fixed in Search: select the search box, press OK for the keyboard, then press and hold the remote's mic and speak.",
+        ),
         "1.1.40" to listOf(
             "Voice typing with the remote's microphone now works in Search: select the search box, hold the mic and speak.",
         ),
