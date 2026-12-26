@@ -1481,10 +1481,22 @@ private fun SearchEditText(
                         super.commitText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: commitText ${text?.length ?: 0} chars -> $it") }
                     override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
                         super.setComposingText(text, newCursorPosition).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: composing ${text?.length ?: 0} chars -> $it") }
+                    override fun finishComposingText(): Boolean =
+                        super.finishComposingText().also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: finishComposing") }
+                    override fun performPrivateCommand(action: String?, data: android.os.Bundle?): Boolean =
+                        super.performPrivateCommand(action, data).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: private $action") }
+                    override fun sendKeyEvent(event: KeyEvent?): Boolean =
+                        super.sendKeyEvent(event).also { if (event?.action == KeyEvent.ACTION_DOWN) com.nuvio.tv.core.report.KkVoiceTrace.log("box: key from keyboard ${event.keyCode}") }
+                    override fun commitCompletion(text: android.view.inputmethod.CompletionInfo?): Boolean =
+                        super.commitCompletion(text).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: completion") }
+                    override fun setComposingRegion(start: Int, end: Int): Boolean =
+                        super.setComposingRegion(start, end).also { com.nuvio.tv.core.report.KkVoiceTrace.log("box: composing region ${end - start}") }
                     override fun closeConnection() {
                         com.nuvio.tv.core.report.KkVoiceTrace.log("box: connection closed")
                         super.closeConnection()
                     }
+                }.also {
+                    com.nuvio.tv.core.report.KkVoiceTrace.log("box: editor type=${outAttrs.inputType} ime=${outAttrs.imeOptions} private=${outAttrs.privateImeOptions}")
                 }
             }
             override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -1501,8 +1513,11 @@ private fun SearchEditText(
             textDirection = android.view.View.TEXT_DIRECTION_FIRST_STRONG
             isSingleLine = true
             maxLines = 1
+            // A plain text box, like a normal app's search box. "No suggestions" was set before,
+            // and Gboard can switch voice typing off for boxes that ask for no suggestions, so the
+            // remote's press-and-hold mic did nothing here while it worked in other apps.
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                android.text.InputType.TYPE_TEXT_VARIATION_NORMAL
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
                 android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
             textSize = 18f
