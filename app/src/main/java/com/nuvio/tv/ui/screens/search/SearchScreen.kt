@@ -1455,6 +1455,8 @@ private fun SearchEditText(
     val spotFocus = remember { FocusRequester() }
     // Set while focus is being moved off the box on purpose, so the spot doesn't hand it back.
     val leavingUntil = remember { longArrayOf(0L) }
+    // Focus asked for before the box was placed on screen (an invisible view can't take focus).
+    val focusPending = remember { booleanArrayOf(false) }
     // What this box itself last sent, so the same text coming back isn't written over the cursor.
     val sent = remember { mutableListOf<String>() }
     val content = remember(hostView) {
@@ -1487,7 +1489,9 @@ private fun SearchEditText(
             }
             override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
                 super.onWindowFocusChanged(hasWindowFocus)
-                com.nuvio.tv.core.report.KkVoiceTrace.log("box: window focus=$hasWindowFocus focused=$isFocused")
+                val ime = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                    rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) else null
+                com.nuvio.tv.core.report.KkVoiceTrace.log("box: window focus=$hasWindowFocus focused=$isFocused keyboard=$ime")
             }
         }.apply {
             background = null
@@ -1631,12 +1635,24 @@ private fun SearchEditText(
                 edit.x = bounds.left - origin[0]
                 edit.y = bounds.top - origin[1]
                 edit.visibility = android.view.View.VISIBLE
+                if (focusPending[0]) {
+                    focusPending[0] = false
+                    edit.post { if (!edit.requestFocus()) com.nuvio.tv.core.report.KkVoiceTrace.log("box: couldn't take focus") }
+                }
             }
             .onFocusChanged { state ->
                 // Compose focus reaching this spot goes on to the real box.
                 if (state.isFocused && canFocus &&
                     android.os.SystemClock.uptimeMillis() >= leavingUntil[0]
-                ) edit.post { edit.requestFocus() }
+                ) {
+                    if (edit.visibility == android.view.View.VISIBLE && edit.isAttachedToWindow) {
+                        edit.post {
+                            if (!edit.requestFocus()) { focusPending[0] = true }
+                        }
+                    } else {
+                        focusPending[0] = true
+                    }
+                }
             }
             .focusable(enabled = canFocus)
     )
