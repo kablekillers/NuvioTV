@@ -54,6 +54,9 @@ class KkPicksProfileIsolationTest {
     }
     private val repository = ScoutPicksRepository(factory, builder, tmdb)
 
+    // The profile's own picks ("like <title>"): a thin side is topped up with general picks.
+    private suspend fun own(profile: Int) = repository.cached(profile).first().map { it.name }.filter { it.startsWith("like ") }
+
     private fun watched(title: String) = WatchedItem(contentId = "tt${title.hashCode().toUInt()}", contentType = "movie", title = title, watchedAt = 1_000L)
 
     @Test
@@ -68,12 +71,12 @@ class KkPicksProfileIsolationTest {
         repository.refreshIfDue(1, listOf(watched("Alien")), emptyList(), "en", now = 10_000L)
         repository.refreshIfDue(2, listOf(watched("Frozen")), emptyList(), "en", now = 10_000L)
 
-        assertEquals(listOf("like Alien"), repository.cached(1).first().map { it.name })
-        assertEquals(listOf("like Frozen"), repository.cached(2).first().map { it.name })
+        assertEquals(listOf("like Alien"), own(1))
+        assertEquals(listOf("like Frozen"), own(2))
 
         // Profile A watches more; B's picks stay its own.
         repository.refreshIfDue(1, listOf(watched("Alien"), watched("Aliens")), emptyList(), "en", now = 10_000L + SCOUT_REFRESH_MS + 1)
-        assertEquals(listOf("like Frozen"), repository.cached(2).first().map { it.name })
+        assertEquals(listOf("like Frozen"), own(2))
     }
 
     @Test
@@ -83,8 +86,8 @@ class KkPicksProfileIsolationTest {
 
         // A says Not for me to the pick: gone from A only.
         assertTrue(repository.setRating(1, "tmdb:1000", false, "like Alien", ScoutRating.NOT_FOR_ME, tmdbId = 1000))
-        assertTrue(repository.cached(1).first().isEmpty())
-        assertEquals(listOf("like Alien"), repository.cached(2).first().map { it.name })
+        assertTrue(own(1).isEmpty())
+        assertEquals(listOf("like Alien"), own(2))
         assertTrue(repository.ratings(2).first().isEmpty())
         assertEquals(1, repository.ratings(1).first().size)
     }
@@ -97,6 +100,6 @@ class KkPicksProfileIsolationTest {
 
         // Its first watch replaces the general picks at once, with its own.
         repository.refreshIfDue(3, listOf(watched("Moana")), emptyList(), "en", now = 20_000L)
-        assertEquals(listOf("like Moana"), repository.cached(3).first().map { it.name })
+        assertEquals(listOf("like Moana"), own(3))
     }
 }
