@@ -262,7 +262,35 @@ internal fun PlayerRuntimeController.pauseForLifecycle() {
     }
 }
 
+/**
+ * The app went to the background with the player open (Home button, another app). A paused
+ * player still holds its video decoder and keeps buffering, and Android 14 closes apps that keep
+ * talking to the system while out of sight ("excessive binder traffic during cached"; every such
+ * report on 1.1.41 had "Screen: player"), and the buffering is what ran 2 GB boxes out of memory.
+ * So shortly after leaving, the player is let go, the spot is kept, and it's rebuilt paused at
+ * that spot when the app is opened again (the same path used when the decoder dies in the
+ * background). Not during a Watch Party, which keeps its own player state.
+ */
+internal fun PlayerRuntimeController.releaseForBackgroundSoon() {
+    backgroundReleaseJob?.cancel()
+    backgroundReleaseJob = scope.launch {
+        kotlinx.coroutines.delay(1_500)
+        if (!isInBackground || com.nuvio.tv.core.performance.AppForeground.visible.value) return@launch
+        if (pendingBackgroundCrashRecovery || currentStreamUrl.isEmpty()) return@launch
+        if (runCatching { party.state.value.party != null }.getOrDefault(false)) return@launch
+        val position = _exoPlayer?.currentPosition?.takeIf { it > 0L }
+            ?: _uiState.value.currentPosition.takeIf { it > 0L }
+            ?: 0L
+        android.util.Log.i(PlayerRuntimeController.TAG, "BACKGROUND_RELEASE: letting go of the player at ${position}ms")
+        backgroundCrashSavedPositionMs = position
+        pendingBackgroundCrashRecovery = true
+        releasePlayer(flushPlaybackState = false)
+    }
+}
+
 internal fun PlayerRuntimeController.resumeForLifecycle() {
+    backgroundReleaseJob?.cancel()
+    backgroundReleaseJob = null
     isInBackground = false
     startMuteSubtitleWatch()
     if (audioRouteWatchPausedForBackground) {

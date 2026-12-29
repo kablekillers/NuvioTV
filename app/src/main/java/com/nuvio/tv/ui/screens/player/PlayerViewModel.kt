@@ -277,6 +277,10 @@ class PlayerViewModel @Inject constructor(
         controller.pauseForLifecycle()
     }
 
+    fun releaseForBackgroundSoon() {
+        controller.releaseForBackgroundSoon()
+    }
+
     fun resumeForLifecycle() {
         controller.resumeForLifecycle()
     }

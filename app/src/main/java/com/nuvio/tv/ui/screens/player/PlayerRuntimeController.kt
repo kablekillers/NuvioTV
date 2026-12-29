@@ -510,6 +510,7 @@ class PlayerRuntimeController(
     internal var isInBackground: Boolean = false
     internal var pendingBackgroundCrashRecovery: Boolean = false
     internal var backgroundCrashSavedPositionMs: Long = 0L
+    internal var backgroundReleaseJob: kotlinx.coroutines.Job? = null
 
     internal var skipIntervals: List<SkipInterval> = emptyList()
     internal var skipIntroEnabled: Boolean = true
