@@ -30,6 +30,9 @@ import javax.inject.Singleton
 
 private const val TAG = "HomeCatalogSettingsSyncService"
 private const val HOME_CATALOG_SHARED_SYNC_PLATFORM = "home_catalog_shared"
+
+/** Home rows live in Profile 1's cloud slot for every profile (as collections do). */
+private const val SHARED_ROWS_PROFILE_ID = 1
 private const val PAYLOAD_SAMPLE_LIMIT = 5
 private const val HIDE_UNRELEASED_CONTENT_KEY = "hide_unreleased_content"
 
@@ -231,7 +234,7 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         val jsonElement = mergedSharedPayloadJson(syncScope, payload)
 
         val params = buildJsonObject {
-            put("p_profile_id", syncScope.profileId)
+            put("p_profile_id", SHARED_ROWS_PROFILE_ID)
             put("p_settings_json", jsonElement)
             put("p_platform", HOME_CATALOG_SHARED_SYNC_PLATFORM)
             putSyncOriginClientId(syncClientIdentity)
@@ -243,9 +246,13 @@ class HomeCatalogSettingsSyncService @Inject constructor(
         cachedSharedSettings = CachedSharedSettings(scope = syncScope, settingsJson = jsonElement)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private suspend fun fetchRemoteBlob(profileId: Int): SupabaseHomeCatalogSettingsBlob? {
         val params = buildJsonObject {
-            put("p_profile_id", profileId)
+            // Home rows are shared from Profile 1, like collections (this TV keeps one set of rows
+            // for every profile, and the phone's profiles read Profile 1's). Reading the active
+            // profile's own cloud slot brought back months-old rows saved there before the rule.
+            put("p_profile_id", SHARED_ROWS_PROFILE_ID)
             put("p_platform", HOME_CATALOG_SHARED_SYNC_PLATFORM)
         }
         val response = withJwtRefreshRetry {
