@@ -278,9 +278,7 @@ internal fun PlayerRuntimeController.releaseForBackgroundSoon() {
         if (!isInBackground || com.nuvio.tv.core.performance.AppForeground.visible.value) return@launch
         if (pendingBackgroundCrashRecovery || currentStreamUrl.isEmpty()) return@launch
         if (runCatching { party.state.value.party != null }.getOrDefault(false)) return@launch
-        val position = _exoPlayer?.currentPosition?.takeIf { it > 0L }
-            ?: _uiState.value.currentPosition.takeIf { it > 0L }
-            ?: 0L
+        val position = runCatching { currentPlaybackPositionMs() }.getOrNull()?.takeIf { it > 0L } ?: 0L
         android.util.Log.i(PlayerRuntimeController.TAG, "BACKGROUND_RELEASE: letting go of the player at ${position}ms")
         backgroundCrashSavedPositionMs = position
         pendingBackgroundCrashRecovery = true
