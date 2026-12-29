@@ -294,6 +294,18 @@ class StartupSyncService @Inject constructor(
             val succeeded = coroutineScope {
                 val watchState = async { pullPeriodicWatchState() }
                 val library = async { pullPeriodicLibrary() }
+                // Kable Killers: Home rows (hidden / moved on the phone) and collections too, so a
+                // change made on another device shows up when the TV app is opened again, not
+                // only after the app is fully restarted. One small request each.
+                val homeRows = async {
+                    runCatching { homeCatalogSettingsSyncService.pullFromRemote() }
+                        .onFailure { Log.w(TAG, "Activity home rows pull failed: ${it.javaClass.simpleName}") }
+                }
+                val collections = async {
+                    runCatching { collectionSyncService.pullFromRemote() }
+                        .onFailure { Log.w(TAG, "Activity collections pull failed: ${it.javaClass.simpleName}") }
+                }
+                homeRows.await(); collections.await()
                 watchState.await() && library.await()
             }
             if (succeeded) {
