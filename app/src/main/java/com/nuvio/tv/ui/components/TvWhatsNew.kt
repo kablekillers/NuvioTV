@@ -58,6 +58,10 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.42" to listOf(
+            "Kable Killers - For you is now two rows, Movies and TV Shows, with titles always shown on the cards.",
+            "Fewer closes after pressing Home during a show: the player lets go while you're away and comes back paused at the same spot.",
+        ),
         "1.1.41" to listOf(
             "Voice typing fixed in Search: select the search box, press OK for the keyboard, then press and hold the remote's mic and speak.",
         ),
