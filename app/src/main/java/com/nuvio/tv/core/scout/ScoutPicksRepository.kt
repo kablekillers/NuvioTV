@@ -36,7 +36,7 @@ const val SCOUT_REFRESH_MS = 24L * 60 * 60 * 1000
  * Bump when [ScoutPick] or the ranking changes meaning, so old caches rebuild. Not bumped for S4's ratings:
  * no version 1 list shipped before them, and a list built without ratings is still a valid list.
  */
-internal const val SCOUT_CACHE_VERSION = 1
+internal const val SCOUT_CACHE_VERSION = 2 // 2: separate Movies and TV Shows picks
 
 /** The stored Picked for you list of one profile. [version] has no default, so it is always written. */
 @Serializable
