@@ -58,6 +58,10 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.43" to listOf(
+            "Home rows you hide or move on your phone now show up on the TV when you open the app again, on every profile.",
+            "Fixed old Home rows coming back on Profile 2 and up.",
+        ),
         "1.1.42" to listOf(
             "Kable Killers - For you is now two rows, Movies and TV Shows, with titles always shown on the cards.",
             "Fewer closes after pressing Home during a show: the player lets go while you're away and comes back paused at the same spot.",
