@@ -198,7 +198,20 @@ class ScoutPicksRepository @Inject constructor(
 
             val attempt = ScoutAttempt(at = now, language = language, version = SCOUT_CACHE_VERSION)
             if (!write(store) { it[ATTEMPT_KEY] = json.encodeToString(ScoutAttempt.serializer(), attempt) }) return
-            val picks = builder.build(watched, progress, ratings, language, now, library)
+            val own = builder.build(watched, progress, ratings, language, now, library)
+            // Kable Killers: a profile whose history is all movies (or all shows), or whose shows
+            // have few well-rated matches, still gets both rows: the thin side is topped up with
+            // general popular picks.
+            val picks = if (own.isNotEmpty() && (own.count { it.tv } < SCOUT_MIN_PER_TYPE || own.count { !it.tv } < SCOUT_MIN_PER_TYPE)) {
+                val have = own.map { it.key }.toSet()
+                val extra = runCatching { builder.buildGeneral(ratings, language) }.getOrDefault(emptyList())
+                    .filterNot { it.key in have }
+                    .let { visible(it, watched, progress) }
+                val movies = own.filter { !it.tv }
+                val shows = own.filter { it.tv }
+                (movies + extra.filter { !it.tv }).take(maxOf(movies.size, SCOUT_MIN_PER_TYPE * 2)) +
+                    (shows + extra.filter { it.tv }).take(maxOf(shows.size, SCOUT_MIN_PER_TYPE * 2))
+            } else own
             lastStatus = if (picks.isEmpty()) "built 0 picks from $seeds titles; retrying in 15 min" else "built ${picks.size} picks"
             if (picks.isEmpty()) {
                 // KK fix: an empty build (TMDB unreachable, no usable seeds yet) tries again in 15 minutes

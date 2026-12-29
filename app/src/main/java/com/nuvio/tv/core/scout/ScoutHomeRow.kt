@@ -116,9 +116,20 @@ class ScoutHomeRow @Inject constructor(
 
     suspend fun setEnabled(on: Boolean) = repository.setEnabled(profileManager.activeProfileId.value, on)
 
-    /** The row as Home shows it, or null when there's nothing to pick yet. */
-    fun row(): CatalogRow? {
+    /**
+     * The rows as Home shows them: "Kable Killers - For you - Movies" and "Kable Killers - For you -
+     * TV Shows", each left out while it has nothing to show.
+     */
+    fun rows(): List<CatalogRow> {
         val list = picks.value
+        if (list.isEmpty()) return emptyList()
+        return listOfNotNull(
+            buildRow(list.filter { !it.tv }, tv = false),
+            buildRow(list.filter { it.tv }, tv = true),
+        )
+    }
+
+    private fun buildRow(list: List<ScoutPick>, tv: Boolean): CatalogRow? {
         if (list.isEmpty()) return null
         // Wide cards on Home, like Kable Killers Mobile (the picks page keeps posters).
         val metas = list.map { it.toMetaPreview(wide = true) }
@@ -128,10 +139,10 @@ class ScoutHomeRow @Inject constructor(
             addonId = ROW_ADDON_ID,
             addonName = "Kable Killers",
             addonBaseUrl = "",
-            catalogId = ROW_CATALOG_ID,
-            catalogName = ROW_TITLE,
-            type = ContentType.MOVIE,
-            rawType = "movie",
+            catalogId = if (tv) ROW_CATALOG_ID_SHOWS else ROW_CATALOG_ID,
+            catalogName = if (tv) ROW_TITLE_SHOWS else ROW_TITLE_MOVIES,
+            type = if (tv) ContentType.SERIES else ContentType.MOVIE,
+            rawType = if (tv) "series" else "movie",
             items = shown,
             // "See all" opens the Kable Killers picks page (moods, genres, ratings).
             hasMore = true
@@ -142,7 +153,10 @@ class ScoutHomeRow @Inject constructor(
         private const val TAG = "ScoutHomeRow"
         const val ROW_ADDON_ID = "kk.scout"
         const val ROW_CATALOG_ID = "picked_for_you"
+        const val ROW_CATALOG_ID_SHOWS = "picked_for_you_shows"
         const val ROW_TITLE = "Kable Killers - For you"
+        const val ROW_TITLE_MOVIES = "Kable Killers - For you - Movies"
+        const val ROW_TITLE_SHOWS = "Kable Killers - For you - TV Shows"
 
         @Volatile
         var instance: ScoutHomeRow? = null

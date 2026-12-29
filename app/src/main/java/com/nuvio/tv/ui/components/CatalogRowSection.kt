@@ -272,7 +272,10 @@ fun CatalogRowSection(
     val catalogTitle = remember(catalogRow.catalogName, typeLabel, showCatalogTypeSuffix) {
         val formattedName = catalogRow.catalogName.replaceFirstChar { it.uppercase() }
         if (formattedName.isBlank()) ""
-        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty()) "$formattedName - $typeLabel" else formattedName
+        else if (showCatalogTypeSuffix && typeLabel.isNotEmpty() &&
+            // Kable Killers - For you rows already say Movies / TV Shows.
+            catalogRow.addonId != com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID
+        ) "$formattedName - $typeLabel" else formattedName
     }
 
     Column(modifier = modifier.fillMaxWidth().then(

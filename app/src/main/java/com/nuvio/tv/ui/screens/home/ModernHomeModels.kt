@@ -601,6 +601,8 @@ internal fun catalogRowTitle(
     strTypeSeries: String = ""
 ): String {
     val catalogName = row.catalogName.replaceFirstChar { it.uppercase() }
+    // Kable Killers - For you rows already say Movies / TV Shows.
+    if (row.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID) return catalogName
     if (!showCatalogTypeSuffix) return catalogName
     val typeLabel = when (row.apiType.lowercase()) {
         "movie" -> strTypeMovie.ifBlank { row.apiType.replaceFirstChar { it.uppercase() } }

@@ -637,9 +637,11 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             releasedRows
         }
         // Kable Killers picks (Scout): the profile's own row, first under Continue Watching.
-        val scoutRow = com.nuvio.tv.core.scout.ScoutHomeRow.instance?.row()
-        val orderedRows = if (scoutRow != null && filteredRows.none { it.addonId == scoutRow.addonId }) {
-            filteredRows.toMutableList().apply { add(0, scoutRow) }
+        val scoutRows = com.nuvio.tv.core.scout.ScoutHomeRow.instance?.rows().orEmpty()
+        val orderedRows = if (scoutRows.isNotEmpty() &&
+            filteredRows.none { it.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID }
+        ) {
+            filteredRows.toMutableList().apply { addAll(0, scoutRows) }
         } else {
             filteredRows
         }
@@ -776,9 +778,8 @@ internal suspend fun HomeViewModel.updateCatalogRowsPipeline() {
             }
             // Kable Killers - For you: directly under Continue Watching, above everything else.
             // (It isn't one of the add-on catalogs in the Home order, so it goes in here.)
-            displayRows.firstOrNull { it.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID }
-                ?.takeIf { it.items.isNotEmpty() }
-                ?.let { add(HomeRow.Catalog(it)) }
+            displayRows.filter { it.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID && it.items.isNotEmpty() }
+                .forEach { add(HomeRow.Catalog(it)) }
             val addedCollectionIds = mutableSetOf<String>()
             collectionsCache.forEach { collection ->
                 val key = "collection_${collection.id}"

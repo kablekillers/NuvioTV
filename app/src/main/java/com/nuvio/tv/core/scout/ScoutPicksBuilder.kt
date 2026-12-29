@@ -69,7 +69,9 @@ class ScoutPicksBuilder @Inject constructor(
             keys = local.keys + ratedKeys + ids.map { (seed, id) -> scoutKey(id, seed.tv) },
             titles = local.titles + library.map { scoutTitleKey(it.name, it.tv) }
         )
-        return scoutRank(resolved, exclusions)
+        // Kable Killers: room for both a Movies and a TV Shows row (up to SCOUT_MAX_PICKS of each).
+        val ranked = scoutRank(resolved, exclusions, limit = SCOUT_MAX_PICKS * 3)
+        return ranked.filter { !it.tv }.take(SCOUT_MAX_PICKS) + ranked.filter { it.tv }.take(SCOUT_MAX_PICKS)
     }
 
     /**
@@ -101,7 +103,7 @@ class ScoutPicksBuilder @Inject constructor(
         return merged.mapNotNull { (r, tv) -> r.toScoutPick(tv, reason = "") }
             .filterNot { it.key in rated }
             .distinctBy { it.key }
-            .take(SCOUT_MAX_PICKS)
+            .let { all -> all.filter { !it.tv }.take(SCOUT_MAX_PICKS) + all.filter { it.tv }.take(SCOUT_MAX_PICKS) }
     }
 
     /** Null on a failed request (a missing body, a 401 without a key included). */

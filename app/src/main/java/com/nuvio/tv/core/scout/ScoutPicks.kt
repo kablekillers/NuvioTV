@@ -18,6 +18,9 @@ private const val RATING_NUDGE = 0.3
 /** The row's size (Spec 100 S0: up to 20 picks). */
 const val SCOUT_MAX_PICKS = 20
 
+/** Kable Killers: fewer than this many movies or shows of its own, and that row is topped up. */
+const val SCOUT_MIN_PER_TYPE = 8
+
 /**
  * One title for the Picked for you row. [reason] is the name of the watched title that suggested it most
  * ("Because you watched [reason]"). Image fields are TMDB paths; the row picks the size.

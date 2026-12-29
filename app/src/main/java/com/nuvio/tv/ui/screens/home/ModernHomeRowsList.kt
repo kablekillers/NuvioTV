@@ -441,7 +441,8 @@ internal fun ModernHomeRowsList(
                     onRowItemFocused = stableOnRowItemFocused,
                     useLandscapePosters = useLandscapePosters,
                     alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                    showLabels = showLabels,
+                    // Kable Killers - For you always shows titles on its cards.
+                    showLabels = showLabels || row.addonId == com.nuvio.tv.core.scout.ScoutHomeRow.ROW_ADDON_ID,
                     posterCardCornerRadius = posterCardCornerRadius,
                     focusedPosterBackdropTrailerMuted = focusedPosterBackdropTrailerMuted,
                     effectiveExpandEnabled = effectiveExpandEnabled,
