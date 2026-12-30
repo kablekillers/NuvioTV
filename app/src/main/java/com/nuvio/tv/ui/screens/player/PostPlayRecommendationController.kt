@@ -165,7 +165,7 @@ internal class PostPlayRecommendationController(
     }
 
     fun onTrailerEnded() {
-        trailerPlayerPool.stop()
+        trailerPlayerPool.endPostPlay()
         _uiState.update {
             it.copy(
                 countdownSeconds = null,
@@ -218,7 +218,7 @@ internal class PostPlayRecommendationController(
         recommendationLoadAttempted = false
         autoPlayTrailerEnabled = postPlayTrailerPlaybackEnabled
         if (_uiState.value.isTrailerPlaying) {
-            trailerPlayerPool.stop()
+            trailerPlayerPool.endPostPlay()
         }
         _uiState.value = PostPlayRecommendationUiState()
     }
@@ -458,7 +458,7 @@ internal class PostPlayRecommendationController(
         postEndCountdownJob?.cancel()
         postEndCountdownJob = null
         if (state.isTrailerPlaying) {
-            trailerPlayerPool.stop()
+            trailerPlayerPool.endPostPlay()
         }
         autoPlayTrailerEnabled = false
         _uiState.update {
@@ -796,7 +796,7 @@ internal class PostPlayRecommendationController(
         postEndCountdownJob?.cancel()
         postEndCountdownJob = null
         playbackController.releasePlayer()
-        trailerPlayerPool.reclaim()
+        trailerPlayerPool.lendForPostPlay()
         _uiState.update {
             it.copy(
                 isVisible = true,

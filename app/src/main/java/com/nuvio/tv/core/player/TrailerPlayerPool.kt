@@ -41,6 +41,15 @@ class TrailerPlayerPool @Inject constructor(
 
     private var _player: ExoPlayer? = null
     private val yielded = AtomicBoolean(false)
+    /**
+     * Full-screen players currently open. While any is, trailers get no player at all: TV boxes
+     * (Realtek, Amlogic) have very few hardware video decoders, and a trailer preview starting
+     * behind the player (the details page under it, or an old player screen still closing when
+     * the next episode opens) took the decoder, so the episode went black after a few seconds
+     * with its sound still playing.
+     */
+    private val playerHolds = java.util.concurrent.atomic.AtomicInteger(0)
+    private val postPlayLent = AtomicBoolean(false)
     private val released = AtomicBoolean(false)
 
     /** Nuvio KE port (card trailer preview): asks for a quick start; KK's buffers already start at 1 s. */
@@ -68,6 +77,10 @@ class TrailerPlayerPool @Inject constructor(
      */
     fun acquire(): ExoPlayer? {
         if (released.get()) return null
+        if (playerHolds.get() > 0) {
+            Log.d(TAG, "Trailer asked for while a full-screen player is open; none given")
+            return null
+        }
         if (yielded.get()) {
             // Reclaim was not called yet but someone wants the player — rebuild.
             reclaim()
@@ -94,7 +107,9 @@ class TrailerPlayerPool @Inject constructor(
      * The ExoPlayer instance is released here; [reclaim] will create a fresh one.
      */
     fun yield() {
-        if (yielded.compareAndSet(false, true)) {
+        playerHolds.incrementAndGet()
+        if (yielded.compareAndSet(false, true) || _player != null) {
+            yielded.set(true)
             Log.d(TAG, "Yielding trailer player for detail playback")
             _player?.let { player ->
                 runCatching { player.stop() }
@@ -110,9 +125,33 @@ class TrailerPlayerPool @Inject constructor(
      */
     fun reclaim() {
         if (released.get()) return
+        // One full-screen player closed; trailers come back once none is open.
+        if (playerHolds.updateAndGet { (it - 1).coerceAtLeast(0) } > 0) return
+        postPlayLent.set(false)
         if (yielded.compareAndSet(true, false)) {
             Log.d(TAG, "Reclaiming trailer player")
             // Player will be lazily created on next acquire()
+        }
+    }
+
+    /** The end-of-episode screen plays a trailer itself (the main video is already let go). */
+    fun lendForPostPlay() {
+        if (postPlayLent.compareAndSet(false, true)) {
+            playerHolds.updateAndGet { (it - 1).coerceAtLeast(0) }
+            yielded.set(false)
+        }
+    }
+
+    /** The end-of-episode trailer is done: back to no trailers while the player is open. */
+    fun endPostPlay() {
+        if (postPlayLent.compareAndSet(true, false)) {
+            stop()
+            playerHolds.incrementAndGet()
+            yielded.set(true)
+            _player?.let { player ->
+                runCatching { player.release() }
+            }
+            _player = null
         }
     }
 
