@@ -58,6 +58,9 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.44" to listOf(
+            "Fixed episodes going black after a few seconds (sound still playing) on TCL and onn TVs, mostly when the next episode started.",
+        ),
         "1.1.43" to listOf(
             "Home rows you hide or move on your phone now show up on the TV when you open the app again, on every profile.",
             "Fixed old Home rows coming back on Profile 2 and up.",
