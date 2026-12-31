@@ -231,9 +231,15 @@ internal class TvNightModeAudioProcessor : BaseAudioProcessor() {
 // --- Seek thumbnails --------------------------------------------------------
 
 /**
- * Frames for the seek preview, read with MediaMetadataRetriever (progressive files only). Once
- * opened it fills in thumbnails across the whole video in the background, so fast-forward and
- * rewind can show the nearest ready picture instantly; requested frames take priority.
+ * Frames for the seek preview, read with MediaMetadataRetriever (progressive files only), only
+ * while the viewer is actually fast-forwarding or rewinding.
+ *
+ * It used to open the stream 6 s into playback and then decode 160 frames across the whole video
+ * in the background. On TCL / onn boxes that second decoder fighting the player's turned the
+ * picture black a few seconds in (sound still playing), and because it kept going after Home was
+ * pressed (the media server calling back into the app), Android closed the app for "binder
+ * traffic while cached" with Screen: player. Now: no warm-up, no background fill, and the reader
+ * is let go a few seconds after seeking stops and whenever the app leaves the screen.
  */
 internal class TvSeekThumbnailLoader(
     private val url: String,
@@ -256,15 +262,31 @@ internal class TvSeekThumbnailLoader(
         return best.value.takeIf { abs(best.key - positionMs) <= tolerance }
     }
 
+    private var idleCloseJob: kotlinx.coroutines.Job? = null
+
     suspend fun frameAt(positionMs: Long): ImageBitmap? {
         val key = (positionMs / BUCKET_MS) * BUCKET_MS
         cache[key]?.let { return it }
+        if (!com.nuvio.tv.core.performance.AppForeground.visible.value) return null
+        idleCloseJob?.cancel()
         pendingOnDemand++
         try {
             return withContext(Dispatchers.IO) { mutex.withLock { decode(key) } }
         } finally {
             pendingOnDemand--
-            startPrefetch()
+            closeWhenIdle()
+        }
+    }
+
+    /** Lets go of the stream reader (and its decoder) a few seconds after the last request. */
+    private fun closeWhenIdle() {
+        idleCloseJob?.cancel()
+        idleCloseJob = scope.launch(Dispatchers.IO) {
+            delay(IDLE_CLOSE_MS)
+            mutex.withLock {
+                runCatching { retriever?.release() }
+                retriever = null
+            }
         }
     }
 
@@ -324,15 +346,12 @@ internal class TvSeekThumbnailLoader(
         }
     }
 
-    fun warmUp() {
-        scope.launch {
-            delay(6_000)
-            frameAt(30_000)
-        }
-    }
+    /** No longer reads ahead (see the class note); kept so callers don't change. */
+    fun warmUp() = Unit
 
     fun release() {
         prefetchJob?.cancel()
+        idleCloseJob?.cancel()
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             mutex.withLock {
                 runCatching { retriever?.release() }
@@ -345,6 +364,7 @@ internal class TvSeekThumbnailLoader(
     private companion object {
         const val BUCKET_MS = 5_000L
         const val MAX_CACHED = 180
+        const val IDLE_CLOSE_MS = 4_000L
     }
 }
 

@@ -461,7 +461,9 @@ fun PlayerScreen(
                     viewModel.pauseForLifecycle()
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    // Out of sight: let the player go shortly (rebuilt paused on return).
+                    // Out of sight: let the player go shortly (rebuilt paused on return), and the
+                    // seek-preview frame reader at once.
+                    TvSeekThumbnails.releaseAll()
                     viewModel.releaseForBackgroundSoon()
                 }
                 Lifecycle.Event.ON_RESUME -> {
