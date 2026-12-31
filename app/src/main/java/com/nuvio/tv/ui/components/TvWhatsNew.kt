@@ -58,6 +58,10 @@ import java.net.URL
  */
 internal object TvWhatsNewNotes {
     val byVersion: Map<String, List<String>> = mapOf(
+        "1.1.45" to listOf(
+            "Fixed movies and episodes going black a few seconds in (sound still playing) on TCL and onn TVs.",
+            "Fewer closes after pressing Home during a video.",
+        ),
         "1.1.44" to listOf(
             "Fixed episodes going black after a few seconds (sound still playing) on TCL and onn TVs, mostly when the next episode started.",
         ),
